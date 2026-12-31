@@ -1,5 +1,11 @@
 {
   "version": 2,
+  "regions": ["fra1"],
+  "functions": {
+    "api/events/*.mjs": {
+      "maxDuration": 30
+    }
+  },
   "cleanUrls": true,
   "trailingSlash": false,
   "headers": [
@@ -34,6 +40,15 @@
         {
           "key": "Cache-Control",
           "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/fonts/(.*).woff2",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
         }
       ]
     }
