@@ -20,7 +20,7 @@ const CONFIG = {
   MAX_YEAR: 2100,
   PAGE_SIZE: 10,
   MAX_LINKS: 4,
-  LONG_TITLE_LENGTH: 90,
+  LONG_TITLE_LENGTH: 60,
   EVENT_TYPES: ["Olay", "Doğum", "Ölüm"],
   ANNIVERSARY_STEPS: [100, 50, 25, 10],
   MONTHS: [
