@@ -17,8 +17,8 @@
 - 🖼️ Kayıt detayında fotoğraf, özet ve Vikipedi bağlantıları
 - 🔎 Türe göre süzme (olay, doğum, ölüm)
 - 🌓 Gece görünümü
-- 💾 Son açılan 7 günü saklayan cache
-- ⚡ Sıfır bağımlılık - Vanilla JavaScript
+- 💾 Sonuçlar CDN'de, son açılan 15 gün tarayıcıda saklanır; komşu günler önden yüklenir
+- ⚡ Sıfır bağımlılık - Vanilla JavaScript ve tek bir Vercel Function
 
 ## 🚀 Hızlı Başlangıç
 
@@ -29,8 +29,8 @@ git clone https://github.com/umut-gldn/today-in-history.git
 # Proje klasörüne gir
 cd today-in-history
 
-# index.html dosyasını tarayıcıda aç
-open index.html
+# Siteyi ve API'yi birlikte çalıştır (Vercel hesabı ister)
+npx vercel dev
 ```
 
 ## 📁 Proje Yapısı
@@ -40,6 +40,7 @@ today-in-history/
 ├── index.html      # Ana HTML dosyası
 ├── style.css       # Tüm stiller (gündüz/gece)
 ├── app.js          # JavaScript uygulama mantığı
+├── api/            # Günün kayıtlarını hazırlayan Vercel Function
 ├── fonts/          # Yazı tipleri ve lisansları
 ├── vercel.json     # Vercel deployment config
 ├── .gitignore      # Git ignore kuralları
@@ -54,9 +55,11 @@ today-in-history/
 
 ## 📖 Veri Kaynakları
 
-| Kaynak | Ne zaman | Cache |
+Tarayıcı yalnızca `GET /api/events/{ay}-{gün}` adresine istek atar. Function veriyi aşağıdaki kaynaklardan alır, gereken alanları ayıklar ve yanıtı Vercel CDN'inde saklatır.
+
+| Kaynak | Ne zaman | CDN'de |
 | --- | --- | --- |
-| [Vikipedi](https://tr.wikipedia.org/api/rest_v1/) `feed/onthisday/all/{ay}/{gün}` | Her gün için ana kaynak | 12 saat |
+| [Vikipedi](https://tr.wikipedia.org/api/rest_v1/) `feed/onthisday/all/{ay}/{gün}` | Her gün için ana kaynak | 1 gün taze; sonra 30 gün boyunca eskisi verilirken arkada yenilenir |
 | [Zumbo](https://api.zumbo.net/tarihtebugun/) | Vikipedi yanıt vermezse, yalnızca bugün için | 10 dakika |
 
 ## 📄 Lisans

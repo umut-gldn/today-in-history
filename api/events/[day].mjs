@@ -15,6 +15,7 @@ const CONFIG = {
   REQUEST_TIMEOUT: 6 * 1000,
   RETRY_DELAY: 500,
   MAX_RELATED: 3,
+  MAX_EXTRACT_LENGTH: 450,
   EVENT_TYPES: ["Olay", "Doğum", "Ölüm"],
   // Fresh for a day. After that the old answer is still served at once while
   // a new one is fetched in the background, for up to 30 days.
@@ -33,6 +34,19 @@ function safeUrl(url, domain) {
   } catch {
     return null;
   }
+}
+
+/**
+ * Shorten a long summary, preferably at the end of a sentence
+ */
+function shorten(text) {
+  if (text.length <= CONFIG.MAX_EXTRACT_LENGTH) return text;
+
+  const cut = text.slice(0, CONFIG.MAX_EXTRACT_LENGTH);
+  const sentenceEnd = cut.lastIndexOf(". ");
+  return sentenceEnd > CONFIG.MAX_EXTRACT_LENGTH / 2
+    ? cut.slice(0, sentenceEnd + 1)
+    : `${cut.slice(0, cut.lastIndexOf(" "))}...`;
 }
 
 /**
@@ -74,7 +88,7 @@ const EventMapper = {
         return {
           title: page.titles?.normalized || page.title,
           url: safeUrl(page.content_urls?.desktop?.page, "wikipedia.org"),
-          extract: page.extract || "",
+          extract: shorten(page.extract || ""),
           // SVG thumbnails are flags, maps and emblems, not photos
           image: image.includes(".svg")
             ? null

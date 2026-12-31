@@ -363,6 +363,83 @@ h1 {
   margin-top: 20px;
 }
 
+/* Loading skeleton, appears only if the answer takes a moment */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.skeleton {
+  animation: skeleton-in 0.2s ease 0.15s backwards;
+}
+
+@keyframes skeleton-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.bone {
+  display: block;
+  background: var(--color-rule);
+  border-radius: var(--radius-control);
+  animation: bone-pulse 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes bone-pulse {
+  to {
+    opacity: 0.45;
+  }
+}
+
+.bone-age {
+  width: 260px;
+  max-width: 80%;
+  height: 62px;
+  margin: 38px 0 24px;
+}
+
+.bone-line {
+  height: 26px;
+  margin-top: 12px;
+}
+
+.bone-line.short {
+  width: 60%;
+}
+
+.bone-photo {
+  flex: none;
+  width: 230px;
+  height: 172px;
+  margin-top: 38px;
+}
+
+.skeleton-list {
+  margin-top: 84px;
+  padding: 12px 40px 34px;
+}
+
+.skeleton-row {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 14px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.bone-year {
+  height: 38px;
+}
+
+.bone-text {
+  width: 75%;
+  height: 20px;
+}
+
 /* Lead event */
 .lead {
   margin-bottom: 32px;
@@ -650,8 +727,18 @@ figcaption {
     gap: 20px;
   }
 
-  .lead-body figure {
+  .lead-body > div,
+  .lead-body figure,
+  .bone-photo {
     width: 100%;
+  }
+
+  .bone-photo {
+    margin-top: 0;
+  }
+
+  .skeleton-list {
+    padding: 6px 20px 28px;
   }
 
   .lead-others li {
@@ -696,5 +783,9 @@ figcaption {
 @media (prefers-reduced-motion: reduce) {
   .leaf.torn {
     display: none;
+  }
+
+  .bone {
+    animation: none;
   }
 }

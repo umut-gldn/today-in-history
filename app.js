@@ -4,23 +4,20 @@
  * Configuration Constants
  */
 const CONFIG = {
-  // Main source: every day of the year, with photos and article links
-  WIKI_URL: "https://tr.wikipedia.org/api/rest_v1/feed/onthisday/all/",
+  // Our own API, see api/events/[day].mjs
+  API_URL: "/api/events/",
   WIKI_SEARCH_URL: "https://tr.wikipedia.org/w/index.php?search=",
-  // Backup source: only knows today, used when Wikipedia is unreachable
-  BACKUP_URL: "https://api.zumbo.net/tarihtebugun/",
-  REQUEST_TIMEOUT: 8 * 1000,
-  RETRY_DELAY: 1000,
+  REQUEST_TIMEOUT: 20 * 1000,
   CACHE_KEY: "tarihtebugun_cache",
+  CACHE_VERSION: 2, // Raise it when the stored format changes
   CACHE_DURATION: 12 * 60 * 60 * 1000, // 12 hours
-  BACKUP_CACHE_DURATION: 10 * 60 * 1000, // 10 minutes, then try Wikipedia again
-  MAX_CACHED_DAYS: 7,
+  BACKUP_CACHE_DURATION: 10 * 60 * 1000, // 10 minutes, then ask for the main source again
+  MAX_CACHED_DAYS: 15,
   THEME_KEY: "tarihtebugun_theme",
   DATE_PARAM: "tarih",
   MIN_YEAR: 1900,
   MAX_YEAR: 2100,
   PAGE_SIZE: 10,
-  MAX_RELATED: 3,
   LONG_TITLE_LENGTH: 240,
   EVENT_TYPES: ["Olay", "Doğum", "Ölüm"],
   // "Kalan 11 olayı göster"
@@ -205,10 +202,6 @@ const Utils = {
     return year < 0 ? `MÖ ${-year}` : String(year);
   },
 
-  wait(duration) {
-    return new Promise((resolve) => setTimeout(resolve, duration));
-  },
-
   toggleElement(element, show) {
     element.classList.toggle("hidden", !show);
   },
@@ -217,19 +210,6 @@ const Utils = {
     const div = document.createElement("div");
     div.textContent = text;
     return div.innerHTML.replace(/"/g, "&quot;");
-  },
-
-  /**
-   * Accept only https links on the expected domain
-   */
-  safeUrl(url, domain) {
-    try {
-      const { protocol, hostname } = new URL(url);
-      const isExpected = hostname === domain || hostname.endsWith(`.${domain}`);
-      return protocol === "https:" && isExpected ? url : null;
-    } catch {
-      return null;
-    }
   },
 };
 
@@ -263,7 +243,15 @@ const StorageManager = {
  */
 const CacheManager = {
   getDays() {
-    return StorageManager.get(CONFIG.CACHE_KEY)?.days || {};
+    const cache = StorageManager.get(CONFIG.CACHE_KEY);
+    return cache?.version === CONFIG.CACHE_VERSION ? cache.days : {};
+  },
+
+  saveDays(days) {
+    return StorageManager.set(CONFIG.CACHE_KEY, {
+      version: CONFIG.CACHE_VERSION,
+      days,
+    });
   },
 
   get(dayKey) {
@@ -284,14 +272,10 @@ const CacheManager = {
     const newest = Object.entries(days)
       .sort(([, a], [, b]) => b.timestamp - a.timestamp)
       .slice(0, CONFIG.MAX_CACHED_DAYS);
-    const isSaved = StorageManager.set(CONFIG.CACHE_KEY, {
-      days: Object.fromEntries(newest),
-    });
+    const isSaved = this.saveDays(Object.fromEntries(newest));
     // Storage is full: keep only the day that was just loaded
     if (!isSaved) {
-      StorageManager.set(CONFIG.CACHE_KEY, {
-        days: { [dayKey]: days[dayKey] },
-      });
+      this.saveDays({ [dayKey]: days[dayKey] });
     }
   },
 };
@@ -339,141 +323,22 @@ const ThemeManager = {
 };
 
 /**
- * Event Mapper - Turns both API formats into { year, type, text, pages }
- */
-const EventMapper = {
-  fromWiki(data) {
-    const groups = [
-      ["Olay", data.events],
-      ["Doğum", data.births],
-      ["Ölüm", data.deaths],
-    ];
-    const events = groups.flatMap(([type, items]) =>
-      (items || []).map((item) => ({
-        year: item.year,
-        type,
-        text: item.text,
-        pages: this.mapPages(item.pages),
-      })),
-    );
-    return this.clean(events);
-  },
-
-  fromBackup(data) {
-    const events = data.tarihtebugun.map((item) => ({
-      year: parseInt(item.Yil, 10),
-      type: item.Durum,
-      text: item.Olay,
-      pages: [],
-    }));
-    return this.clean(events);
-  },
-
-  mapPages(pages) {
-    return (pages || [])
-      .map((page) => {
-        const image = page.thumbnail?.source || "";
-        return {
-          title: page.titles?.normalized || page.title,
-          url: Utils.safeUrl(page.content_urls?.desktop?.page, "wikipedia.org"),
-          extract: page.extract || "",
-          // SVG thumbnails are flags, maps and emblems, not photos
-          image: image.includes(".svg")
-            ? null
-            : Utils.safeUrl(image, "wikimedia.org"),
-        };
-      })
-      .filter((page) => page.url && !/^(MÖ )?\d+$/.test(page.title));
-  },
-
-  clean(events) {
-    const valid = events.filter(
-      (event) =>
-        Number.isInteger(event.year) &&
-        event.text &&
-        CONFIG.EVENT_TYPES.includes(event.type),
-    );
-    return this.removeDuplicates(valid).sort((a, b) => b.year - a.year);
-  },
-
-  /**
-   * Drop repeated records, and events that only repeat a listed birth or death
-   * (e.g. "Tevfik İleri, Ankara'da öldü" next to the death record of the same person)
-   */
-  removeDuplicates(events) {
-    const people = events
-      .filter((event) => event.type !== "Olay")
-      .map((event) => ({ ...event, name: event.text.split(/[,(]/)[0].trim() }));
-    const seen = new Set();
-
-    return events.filter((event) => {
-      const key = `${event.year}|${event.type}|${event.text}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-
-      if (event.type !== "Olay") return true;
-      return !people.some((person) => this.isSameOccasion(event, person));
-    });
-  },
-
-  isSameOccasion(event, person) {
-    const ending =
-      person.type === "Ölüm"
-        ? /(öldü|vefat etti|hayatını kaybetti|yaşamını yitirdi)\.?$/
-        : /(doğdu|dünyaya geldi)\.?$/;
-    return (
-      event.year === person.year &&
-      person.name.includes(" ") &&
-      event.text.includes(person.name) &&
-      ending.test(event.text.trim())
-    );
-  },
-};
-
-/**
  * API Service - Handles API communication
  */
 const APIService = {
-  async fetchJson(url) {
-    const response = await fetch(url, {
+  pendingRequests: new Map(),
+
+  async request(dayKey) {
+    const response = await fetch(CONFIG.API_URL + dayKey, {
       signal: AbortSignal.timeout(CONFIG.REQUEST_TIMEOUT),
     });
     if (!response.ok) {
       throw new Error(`HTTP_ERROR_${response.status}`);
     }
-    return response.json();
-  },
 
-  /**
-   * Wikipedia is sometimes slow or busy for a moment, so try a second time
-   */
-  async fetchJsonWithRetry(url) {
-    try {
-      return await this.fetchJson(url);
-    } catch (error) {
-      console.warn("Request failed, trying again:", error);
-      await Utils.wait(CONFIG.RETRY_DELAY);
-      return this.fetchJson(url);
-    }
-  },
-
-  async fetchFromWiki(date) {
-    const day = Utils.toDayKey(date).replace("-", "/");
-    const events = EventMapper.fromWiki(
-      await this.fetchJsonWithRetry(CONFIG.WIKI_URL + day),
-    );
-    if (events.length === 0) {
-      throw new Error("INVALID_RESPONSE");
-    }
-    return { source: "wiki", events };
-  },
-
-  async fetchFromBackup() {
-    const data = await this.fetchJson(CONFIG.BACKUP_URL);
-    if (!data.success || !data.tarihtebugun) {
-      throw new Error("INVALID_RESPONSE");
-    }
-    return { source: "backup", events: EventMapper.fromBackup(data) };
+    const result = await response.json();
+    CacheManager.set(dayKey, result);
+    return result;
   },
 
   async fetchEvents(date) {
@@ -481,17 +346,27 @@ const APIService = {
     const cached = CacheManager.get(dayKey);
     if (cached) return cached;
 
-    let result;
-    try {
-      result = await this.fetchFromWiki(date);
-    } catch (error) {
-      if (dayKey !== Utils.toDayKey(Utils.today())) throw error;
-      console.warn("Wikipedia failed, using the backup source:", error);
-      result = await this.fetchFromBackup();
+    // A day that is already on its way is not requested twice
+    if (!this.pendingRequests.has(dayKey)) {
+      const request = this.request(dayKey).finally(() => {
+        this.pendingRequests.delete(dayKey);
+      });
+      this.pendingRequests.set(dayKey, request);
     }
+    return this.pendingRequests.get(dayKey);
+  },
 
-    CacheManager.set(dayKey, result);
-    return result;
+  /**
+   * Load the days next to the open one, so moving to them does not wait
+   */
+  prepareNeighbours(date) {
+    if (navigator.connection?.saveData) return;
+
+    [1, -1].forEach((offset) => {
+      this.fetchEvents(Utils.addDays(date, offset)).catch((error) => {
+        console.warn("Neighbouring day could not be prepared:", error);
+      });
+    });
   },
 };
 
@@ -620,7 +495,7 @@ const UIManager = {
                     <p class="lead-age">${this.describeAnniversary(lead)}</p>
                     <p class="lead-text ${isLong ? "long" : ""}">${Utils.escapeHtml(lead.event.text)}</p>
                 </div>
-                ${this.getPhotoHTML(this.getMainPage(lead.event))}
+                ${this.getPhotoHTML(lead.event.page)}
             </div>
             ${othersHTML ? `<ul class="lead-others">${othersHTML}</ul>` : ""}
         `;
@@ -680,19 +555,6 @@ const UIManager = {
             `;
   },
 
-  /**
-   * For births and deaths the first article is the person. For events, the
-   * longest title is usually the most specific one ("Manhattan Köprüsü" rather
-   * than "Manhattan"), and articles with a photo are preferred.
-   */
-  getMainPage(event) {
-    if (event.type !== "Olay") return event.pages[0];
-
-    const withPhoto = event.pages.filter((page) => page.image);
-    const candidates = withPhoto.length ? withPhoto : event.pages;
-    return [...candidates].sort((a, b) => b.title.length - a.title.length)[0];
-  },
-
   getPhotoHTML(page) {
     if (!page?.image) return "";
     return `
@@ -704,8 +566,8 @@ const UIManager = {
   },
 
   getDetailHTML(event) {
-    const mainPage = this.getMainPage(event);
-    if (!mainPage) {
+    const { page, related } = event;
+    if (!page) {
       const query = encodeURIComponent(event.text.split(/[,(.]/)[0]);
       return `
                     <div class="event-detail">
@@ -714,18 +576,16 @@ const UIManager = {
                 `;
     }
 
-    const relatedHTML = event.pages
-      .filter((page) => page !== mainPage)
-      .slice(0, CONFIG.MAX_RELATED)
-      .map((page) => `<li>${this.getLinkHTML(page.url, page.title)}</li>`)
+    const relatedHTML = related
+      .map(({ title, url }) => `<li>${this.getLinkHTML(url, title)}</li>`)
       .join("");
 
     return `
                 <div class="event-detail">
-                    ${this.getPhotoHTML(mainPage)}
+                    ${this.getPhotoHTML(page)}
                     <div>
-                        <p>${Utils.escapeHtml(mainPage.extract)}</p>
-                        ${this.getLinkHTML(mainPage.url, "Vikipedi'de oku", "outline-btn")}
+                        <p>${Utils.escapeHtml(page.extract)}</p>
+                        ${this.getLinkHTML(page.url, "Vikipedi'de oku", "outline-btn")}
                         ${relatedHTML ? `<ul class="related" aria-label="İlgili maddeler">${relatedHTML}</ul>` : ""}
                     </div>
                 </div>
@@ -861,6 +721,7 @@ const EventController = {
         : "Hepsi";
       UIManager.displayAll();
       UIManager.showView("content");
+      APIService.prepareNeighbours(state.date);
     } catch (error) {
       if (requestId === state.requestId) this.handleError(error);
     }

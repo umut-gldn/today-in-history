@@ -14,8 +14,27 @@
     <meta name="author" content="Tarihte Bugün" />
     <title>Tarihte Bugün - Tarihi Olaylar</title>
 
+    <!-- Fonts are needed right away, photos come from Wikimedia -->
+    <link
+      rel="preload"
+      href="fonts/sofia-sans-extra-condensed-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="fonts/sofia-sans-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="preconnect" href="https://thumb.wikimedia.org" />
+
     <!-- Styles -->
     <link rel="stylesheet" href="style.css" />
+    <!-- Scripts -->
+    <script defer src="app.js"></script>
     <!-- Vercel Analytics -->
     <script defer src="/_vercel/insights/script.js"></script>
   </head>
@@ -76,7 +95,43 @@
 
       <main>
         <!-- Loading State -->
-        <div id="loading" class="sheet status" role="status">Yükleniyor...</div>
+        <div id="loading" role="status">
+          <span class="visually-hidden">Yükleniyor...</span>
+          <div class="skeleton" aria-hidden="true">
+            <div class="sheet lead">
+              <div class="lead-body">
+                <div>
+                  <span class="bone bone-age"></span>
+                  <span class="bone bone-line"></span>
+                  <span class="bone bone-line short"></span>
+                </div>
+                <span class="bone bone-photo"></span>
+              </div>
+            </div>
+            <div class="sheet skeleton-list">
+              <div class="skeleton-row">
+                <span class="bone bone-year"></span>
+                <span class="bone bone-text"></span>
+              </div>
+              <div class="skeleton-row">
+                <span class="bone bone-year"></span>
+                <span class="bone bone-text"></span>
+              </div>
+              <div class="skeleton-row">
+                <span class="bone bone-year"></span>
+                <span class="bone bone-text"></span>
+              </div>
+              <div class="skeleton-row">
+                <span class="bone bone-year"></span>
+                <span class="bone bone-text"></span>
+              </div>
+              <div class="skeleton-row">
+                <span class="bone bone-year"></span>
+                <span class="bone bone-text"></span>
+              </div>
+            </div>
+          </div>
+        </div>
 
         <!-- Error State -->
         <div id="error" class="sheet status hidden" role="alert">
@@ -105,8 +160,5 @@
         </div>
       </main>
     </div>
-
-    <!-- Scripts -->
-    <script src="app.js"></script>
   </body>
 </html>
