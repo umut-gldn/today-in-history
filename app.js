@@ -1,4 +1,5 @@
-"use strict";
+import { Calendar, YEAR_PARAM } from "./shared/calendar.js";
+import { DayView, PAGE_SIZE } from "./shared/view.js";
 
 /**
  * Configuration Constants
@@ -6,7 +7,6 @@
 const CONFIG = {
   // Our own API, see api/events/[day].mjs
   API_URL: "/api/events/",
-  WIKI_SEARCH_URL: "https://tr.wikipedia.org/w/index.php?search=",
   REQUEST_TIMEOUT: 20 * 1000,
   CACHE_KEY: "tarihtebugun_cache",
   CACHE_VERSION: 2, // Raise it when the stored format changes
@@ -14,73 +14,6 @@ const CONFIG = {
   BACKUP_CACHE_DURATION: 10 * 60 * 1000, // 10 minutes, then ask for the main source again
   MAX_CACHED_DAYS: 15,
   THEME_KEY: "tarihtebugun_theme",
-  DATE_PARAM: "tarih",
-  MIN_YEAR: 1900,
-  MAX_YEAR: 2100,
-  PAGE_SIZE: 10,
-  LONG_TITLE_LENGTH: 240,
-  EVENT_TYPES: ["Olay", "Doğum", "Ölüm"],
-  // "Kalan 11 olayı göster"
-  SHOW_ALL_NOUNS: {
-    Olay: "olayı",
-    Doğum: "doğumu",
-    Ölüm: "ölümü",
-    Hepsi: "kaydı",
-  },
-  // Printed in red like Sundays. Religious holidays move every year and are
-  // not included.
-  PUBLIC_HOLIDAYS: [
-    "01-01",
-    "04-23",
-    "05-01",
-    "05-19",
-    "07-15",
-    "08-30",
-    "10-29",
-  ],
-  ANNIVERSARY_STEPS: [100, 50, 25, 10],
-  // Days whose lead event is fixed. "keyword" finds the record of that year;
-  // if the source has no such record, the round anniversary is shown instead.
-  HIGHLIGHTS: {
-    "02-06": { year: 2023, keyword: "deprem" },
-    "03-18": { year: 1915, keyword: "Çanakkale" },
-    "04-23": { year: 1920, keyword: "Büyük Millet Meclisi" },
-    "05-19": { year: 1919, keyword: "Samsun" },
-    "05-29": { year: 1453, keyword: "İstanbul" },
-    "07-15": { year: 2016, keyword: "darbe" },
-    "07-24": { year: 1923, keyword: "Lozan" },
-    "08-17": { year: 1999, keyword: "deprem" },
-    "08-26": { year: 1071, keyword: "Malazgirt" },
-    "08-30": { year: 1922, keyword: "Dumlupınar" },
-    "09-09": { year: 1922, keyword: "İzmir" },
-    "10-29": { year: 1923, keyword: "Cumhuriyet" },
-    "11-10": { year: 1938, keyword: "Atatürk" },
-    "11-24": { year: 1928, keyword: "Atatürk" },
-    "12-05": { year: 1934, keyword: "kadın" },
-  },
-  MONTHS: [
-    "Ocak",
-    "Şubat",
-    "Mart",
-    "Nisan",
-    "Mayıs",
-    "Haziran",
-    "Temmuz",
-    "Ağustos",
-    "Eylül",
-    "Ekim",
-    "Kasım",
-    "Aralık",
-  ],
-  DAYS: [
-    "Pazar",
-    "Pazartesi",
-    "Salı",
-    "Çarşamba",
-    "Perşembe",
-    "Cuma",
-    "Cumartesi",
-  ],
 };
 
 /**
@@ -88,6 +21,7 @@ const CONFIG = {
  */
 const state = {
   date: null,
+  today: null,
   followsToday: true,
   allEvents: [],
   source: null,
@@ -104,6 +38,7 @@ const elements = {
   todayButton: document.getElementById("todayButton"),
   themeToggle: document.getElementById("themeToggle"),
   leaf: document.getElementById("leaf"),
+  titleDay: document.getElementById("titleDay"),
   leafMonth: document.getElementById("leafMonth"),
   leafDay: document.getElementById("leafDay"),
   leafWeekday: document.getElementById("leafWeekday"),
@@ -128,88 +63,13 @@ const elements = {
  * Utility Functions
  */
 const Utils = {
-  pad(number) {
-    return String(number).padStart(2, "0");
-  },
-
   today() {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), now.getDate());
   },
 
-  isSameDay(a, b) {
-    return a.getTime() === b.getTime();
-  },
-
-  addDays(date, count) {
-    return new Date(
-      date.getFullYear(),
-      date.getMonth(),
-      date.getDate() + count,
-    );
-  },
-
-  isHoliday(date) {
-    return (
-      date.getDay() === 0 ||
-      CONFIG.PUBLIC_HOLIDAYS.includes(this.toDayKey(date))
-    );
-  },
-
-  isInRange(date) {
-    const year = date.getFullYear();
-    return year >= CONFIG.MIN_YEAR && year <= CONFIG.MAX_YEAR;
-  },
-
-  toIsoDate(date) {
-    return `${date.getFullYear()}-${this.toDayKey(date)}`;
-  },
-
-  toDayKey(date) {
-    return `${this.pad(date.getMonth() + 1)}-${this.pad(date.getDate())}`;
-  },
-
-  /**
-   * Parse "YYYY-MM-DD"
-   * @returns {Date|null} - null for malformed, impossible or out of range dates
-   */
-  parseIsoDate(value) {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || "");
-    if (!match) return null;
-
-    const date = new Date(+match[1], +match[2] - 1, +match[3]);
-    const isReal = this.toIsoDate(date) === value;
-    return isReal && this.isInRange(date) ? date : null;
-  },
-
-  /**
-   * Year that "x yıl önce" is counted from. When a birthday far in the past is
-   * opened, events are still counted from the current year.
-   */
-  getReferenceYear(date) {
-    const currentYear = this.today().getFullYear();
-    const isNearby = Math.abs(date.getFullYear() - currentYear) <= 1;
-    return isNearby ? date.getFullYear() : currentYear;
-  },
-
-  getYearsAgo(year) {
-    const difference = this.getReferenceYear(state.date) - year;
-    // There is no year 0 between BC and AD
-    return year < 0 ? difference - 1 : difference;
-  },
-
-  formatYear(year) {
-    return year < 0 ? `MÖ ${-year}` : String(year);
-  },
-
   toggleElement(element, show) {
     element.classList.toggle("hidden", !show);
-  },
-
-  escapeHtml(text) {
-    const div = document.createElement("div");
-    div.textContent = text;
-    return div.innerHTML.replace(/"/g, "&quot;");
   },
 };
 
@@ -342,7 +202,7 @@ const APIService = {
   },
 
   async fetchEvents(date) {
-    const dayKey = Utils.toDayKey(date);
+    const dayKey = Calendar.toDayKey(date);
     const cached = CacheManager.get(dayKey);
     if (cached) return cached;
 
@@ -363,7 +223,7 @@ const APIService = {
     if (navigator.connection?.saveData) return;
 
     [1, -1].forEach((offset) => {
-      this.fetchEvents(Utils.addDays(date, offset)).catch((error) => {
+      this.fetchEvents(Calendar.addDays(date, offset)).catch((error) => {
         console.warn("Neighbouring day could not be prepared:", error);
       });
     });
@@ -375,29 +235,35 @@ const APIService = {
  */
 const UIManager = {
   displayLeaf(date) {
-    const year = date.getFullYear();
-    const daysLeft = Math.round(
-      (Date.UTC(year, 11, 31) -
-        Date.UTC(year, date.getMonth(), date.getDate())) /
-        (24 * 60 * 60 * 1000),
-    );
-
-    elements.leafMonth.textContent = `${CONFIG.MONTHS[date.getMonth()]} ${year}`;
+    const leaf = Calendar.getLeaf(date);
+    elements.leafMonth.textContent = leaf.month;
     elements.leafDay.textContent = date.getDate();
-    elements.leafWeekday.textContent = CONFIG.DAYS[date.getDay()];
-    elements.leafNote.textContent =
-      daysLeft === 0 ? "Yılın son günü" : `Yılın bitmesine ${daysLeft} gün var`;
-    elements.leaf.classList.toggle("holiday", Utils.isHoliday(date));
-    elements.dateInput.value = Utils.toIsoDate(date);
+    elements.leafWeekday.textContent = leaf.weekday;
+    elements.leafNote.textContent = leaf.note;
+    elements.leaf.classList.toggle("holiday", leaf.isHoliday);
+    elements.dateInput.value = Calendar.toIsoDate(date);
 
-    const hasNextDay = Utils.isInRange(Utils.addDays(date, 1));
-    elements.prevDay.disabled = !Utils.isInRange(Utils.addDays(date, -1));
-    elements.nextDay.disabled = !hasNextDay;
-    elements.tearButton.disabled = !hasNextDay;
+    this.setDayLink(elements.prevDay, Calendar.addDays(date, -1));
+    this.setDayLink(elements.nextDay, Calendar.addDays(date, 1));
+    elements.tearButton.disabled = !elements.nextDay.hasAttribute("href");
     Utils.toggleElement(
       elements.todayButton,
-      !Utils.isSameDay(date, Utils.today()),
+      !Calendar.isSameDay(date, state.today),
     );
+
+    document.title = Calendar.getPageTitle(date, state.followsToday);
+    elements.titleDay.textContent = Calendar.getDayName(date);
+  },
+
+  /**
+   * A link without an address is a disabled one
+   */
+  setDayLink(link, date) {
+    if (Calendar.isInRange(date)) {
+      link.href = Calendar.getPath(date, state.today);
+    } else {
+      link.removeAttribute("href");
+    }
   },
 
   tearLeaf() {
@@ -410,204 +276,25 @@ const UIManager = {
     setTimeout(() => torn.remove(), 600);
   },
 
-  describeAge(event) {
-    const yearsAgo = Utils.getYearsAgo(event.year);
-    const age = yearsAgo === 0 ? "bu yıl" : `${yearsAgo} yıl önce`;
-    const parts = [
-      state.currentFilter === "Hepsi" ? event.type : null,
-      yearsAgo >= 0 ? age : null,
-    ];
-    return parts.filter(Boolean).join(", ");
-  },
-
-  /**
-   * "90 yıl önce", "90 yıl önce doğdu" or "90 yıl önce öldü"
-   */
-  describeAnniversary({ event, yearsAgo }) {
-    const verbs = { Olay: "", Doğum: " doğdu", Ölüm: " öldü" };
-    return `${yearsAgo} yıl önce${verbs[event.type]}`;
-  },
-
-  /**
-   * Round anniversaries: events before births and deaths, and within each
-   * type the most special first (100s, 50s, 25s, 10s)
-   */
-  getAnniversaries(events) {
-    const { ANNIVERSARY_STEPS, EVENT_TYPES } = CONFIG;
-    return events
-      .map((event) => {
-        const yearsAgo = Utils.getYearsAgo(event.year);
-        const rank = ANNIVERSARY_STEPS.findIndex((s) => yearsAgo % s === 0);
-        return { event, yearsAgo, rank };
-      })
-      .filter(({ yearsAgo, rank }) => yearsAgo > 0 && rank !== -1)
-      .sort(
-        (a, b) =>
-          EVENT_TYPES.indexOf(a.event.type) -
-            EVENT_TYPES.indexOf(b.event.type) || a.rank - b.rank,
-      );
-  },
-
-  /**
-   * The fixed lead event of the day, if there is one
-   */
-  getHighlight(events) {
-    const highlight = CONFIG.HIGHLIGHTS[Utils.toDayKey(state.date)];
-    if (!highlight) return null;
-
-    const keyword = highlight.keyword.toLocaleLowerCase("tr");
-    const event = events.find(
-      ({ year, text }) =>
-        year === highlight.year &&
-        text.toLocaleLowerCase("tr").includes(keyword),
-    );
-    return event ? { event, yearsAgo: Utils.getYearsAgo(event.year) } : null;
-  },
-
-  displayLead() {
-    const highlight = this.getHighlight(state.allEvents);
-    const anniversaries = this.getAnniversaries(state.allEvents).filter(
-      ({ event }) => event !== highlight?.event,
-    );
-    const [lead, ...others] = highlight
-      ? [highlight, ...anniversaries]
-      : anniversaries;
-    Utils.toggleElement(elements.lead, Boolean(lead));
-    if (!lead) return;
-
-    const isLong = lead.event.text.length > CONFIG.LONG_TITLE_LENGTH;
-    const othersHTML = others
-      .slice(0, 2)
-      .map(
-        (item) => `
-                <li>
-                    <strong>${this.describeAnniversary(item)}</strong>
-                    <span>${Utils.escapeHtml(item.event.text)}</span>
-                </li>
-            `,
-      )
-      .join("");
-
-    elements.lead.innerHTML = `
-            <h2>${highlight ? "Günün olayı" : "Bu yıl yuvarlak yıl dönümü"}</h2>
-            <div class="lead-body">
-                <div>
-                    <p class="lead-age">${this.describeAnniversary(lead)}</p>
-                    <p class="lead-text ${isLong ? "long" : ""}">${Utils.escapeHtml(lead.event.text)}</p>
-                </div>
-                ${this.getPhotoHTML(lead.event.page)}
-            </div>
-            ${othersHTML ? `<ul class="lead-others">${othersHTML}</ul>` : ""}
-        `;
-  },
-
   displayFilters() {
-    const filters = [...CONFIG.EVENT_TYPES, "Hepsi"];
-    elements.filters.innerHTML = filters
-      .map((filter) => {
-        const isActive = filter === state.currentFilter;
-        const count = this.getFilteredEvents(filter).length;
-        return `
-                <button class="tab ${filter}" aria-pressed="${isActive}" data-filter="${filter}">
-                    ${filter} <span>${count}</span>
-                </button>
-            `;
-      })
-      .join("");
-  },
-
-  getFilteredEvents(filter) {
-    return filter === "Hepsi"
-      ? state.allEvents
-      : state.allEvents.filter((event) => event.type === filter);
+    elements.filters.innerHTML = DayView.getFiltersHTML(state);
   },
 
   displayEvents() {
-    const filtered = this.getFilteredEvents(state.currentFilter);
-    const visible = state.showAll
-      ? filtered
-      : filtered.slice(0, CONFIG.PAGE_SIZE);
-    const hiddenCount = filtered.length - visible.length;
-
-    elements.timeline.innerHTML = visible.length
-      ? visible.map((event) => this.getEventHTML(event)).join("")
-      : '<p class="no-events">Bu kategoride olay bulunamadı.</p>';
-
-    const noun = CONFIG.SHOW_ALL_NOUNS[state.currentFilter];
-    elements.showAll.textContent = `Kalan ${hiddenCount} ${noun} göster`;
-    Utils.toggleElement(elements.showAll, hiddenCount > 0);
-  },
-
-  getEventHTML(event) {
-    const index = state.allEvents.indexOf(event);
-    const isOpen = state.openEvent === index;
-    const year = Utils.formatYear(event.year);
-
-    return `
-                <article class="timeline-item">
-                    <button class="timeline-toggle" aria-expanded="${isOpen}" data-event="${index}">
-                        <span class="event-year ${event.type} ${year.length > 4 ? "long" : ""}">${year}</span>
-                        <span class="event-text">${Utils.escapeHtml(event.text)}<span class="event-meta">${this.describeAge(event)}</span></span>
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l8 8 8-8" /></svg>
-                    </button>
-                    ${isOpen ? this.getDetailHTML(event) : ""}
-                </article>
-            `;
-  },
-
-  getPhotoHTML(page) {
-    if (!page?.image) return "";
-    return `
-                <figure>
-                    <img src="${Utils.escapeHtml(page.image)}" alt="" />
-                    <figcaption>${Utils.escapeHtml(page.title)}</figcaption>
-                </figure>
-            `;
-  },
-
-  getDetailHTML(event) {
-    const { page, related } = event;
-    if (!page) {
-      const query = encodeURIComponent(event.text.split(/[,(.]/)[0]);
-      return `
-                    <div class="event-detail">
-                        ${this.getLinkHTML(CONFIG.WIKI_SEARCH_URL + query, "Vikipedi'de ara", "outline-btn")}
-                    </div>
-                `;
-    }
-
-    const relatedHTML = related
-      .map(({ title, url }) => `<li>${this.getLinkHTML(url, title)}</li>`)
-      .join("");
-
-    return `
-                <div class="event-detail">
-                    ${this.getPhotoHTML(page)}
-                    <div>
-                        <p>${Utils.escapeHtml(page.extract)}</p>
-                        ${this.getLinkHTML(page.url, "Vikipedi'de oku", "outline-btn")}
-                        ${relatedHTML ? `<ul class="related" aria-label="İlgili maddeler">${relatedHTML}</ul>` : ""}
-                    </div>
-                </div>
-            `;
-  },
-
-  getLinkHTML(url, label, className = "") {
-    return `<a class="${className}" href="${Utils.escapeHtml(url)}" target="_blank" rel="noopener">${Utils.escapeHtml(label)}</a>`;
-  },
-
-  displaySource() {
-    elements.source.innerHTML =
-      state.source === "wiki"
-        ? 'Metin ve görseller <a href="https://tr.wikipedia.org/" target="_blank" rel="noopener">Vikipedi</a>\'den, CC BY-SA. Görsellerin lisansı kendi sayfasında yazar.'
-        : 'Vikipedi\'ye ulaşılamadı, kayıtlar <a href="https://api.zumbo.net/" target="_blank" rel="noopener">Zumbo API</a>\'den geldi.';
+    elements.timeline.innerHTML = DayView.getTimelineHTML(state);
+    const showAllLabel = DayView.getShowAllLabel(state);
+    elements.showAll.textContent = showAllLabel;
+    Utils.toggleElement(elements.showAll, Boolean(showAllLabel));
   },
 
   displayAll() {
-    this.displayLead();
+    const leadHTML = DayView.getLeadHTML(state);
+    elements.lead.innerHTML = leadHTML;
+    Utils.toggleElement(elements.lead, Boolean(leadHTML));
     this.displayFilters();
     this.displayEvents();
-    this.displaySource();
+    elements.source.innerHTML = DayView.getSourceHTML(state);
+    elements.content.dataset.day = Calendar.toDayKey(state.date);
   },
 
   /**
@@ -638,17 +325,21 @@ const EventController = {
     elements.todayButton.addEventListener("click", () => {
       this.goToDate(Utils.today());
     });
-    elements.prevDay.addEventListener("click", () => {
-      this.goToDate(Utils.addDays(state.date, -1));
+    elements.prevDay.addEventListener("click", (e) => {
+      if (this.isHandledByBrowser(e)) return;
+      e.preventDefault();
+      this.goToDate(Calendar.addDays(state.date, -1));
     });
-    [elements.nextDay, elements.tearButton].forEach((button) => {
-      button.addEventListener("click", () => {
+    [elements.nextDay, elements.tearButton].forEach((element) => {
+      element.addEventListener("click", (e) => {
+        if (this.isHandledByBrowser(e)) return;
+        e.preventDefault();
         UIManager.tearLeaf();
-        this.goToDate(Utils.addDays(state.date, 1));
+        this.goToDate(Calendar.addDays(state.date, 1));
       });
     });
     elements.dateInput.addEventListener("change", () => {
-      const date = Utils.parseIsoDate(elements.dateInput.value);
+      const date = Calendar.parseIsoDate(elements.dateInput.value);
       if (date) this.goToDate(date);
     });
     elements.retryButton.addEventListener("click", () => this.loadEvents());
@@ -674,29 +365,38 @@ const EventController = {
     // A tab left open overnight moves on to the new day
     document.addEventListener("visibilitychange", () => {
       const isStale =
-        state.followsToday && !Utils.isSameDay(state.date, Utils.today());
+        state.followsToday && !Calendar.isSameDay(state.date, Utils.today());
       if (!document.hidden && isStale) this.openDate(Utils.today());
     });
   },
 
+  /**
+   * Disabled day links do nothing, and Ctrl or Shift opens the day elsewhere
+   */
+  isHandledByBrowser(e) {
+    if (!e.currentTarget.matches("a")) return false;
+    const isDisabled = !e.currentTarget.hasAttribute("href");
+    return isDisabled || e.ctrlKey || e.metaKey || e.shiftKey;
+  },
+
   openDateFromUrl() {
-    const params = new URLSearchParams(location.search);
-    const date = Utils.parseIsoDate(params.get(CONFIG.DATE_PARAM));
-    this.openDate(date || Utils.today());
+    const today = Utils.today();
+    const slug = location.pathname.slice(1);
+    const year = new URLSearchParams(location.search).get(YEAR_PARAM);
+    this.openDate(Calendar.parseSlug(slug, year, today) || today);
   },
 
   goToDate(date) {
-    if (Utils.isSameDay(date, state.date)) return;
+    if (Calendar.isSameDay(date, state.date)) return;
 
-    const isToday = Utils.isSameDay(date, Utils.today());
-    const query = `?${CONFIG.DATE_PARAM}=${Utils.toIsoDate(date)}`;
-    history.pushState(null, "", isToday ? location.pathname : query);
+    history.pushState(null, "", Calendar.getPath(date, Utils.today()));
     this.openDate(date);
   },
 
   openDate(date) {
     state.date = date;
-    state.followsToday = Utils.isSameDay(date, Utils.today());
+    state.today = Utils.today();
+    state.followsToday = location.pathname === "/";
     state.openEvent = null;
     state.showAll = false;
 
@@ -707,7 +407,10 @@ const EventController = {
   async loadEvents() {
     // Only the latest request may draw, so fast day changes never mix
     const requestId = ++state.requestId;
-    UIManager.showView("loading");
+    // The server may have sent this day's records in the page already
+    const isReady =
+      elements.content.dataset.day === Calendar.toDayKey(state.date);
+    UIManager.showView(isReady ? "content" : "loading");
 
     try {
       const { source, events } = await APIService.fetchEvents(state.date);
@@ -715,10 +418,7 @@ const EventController = {
 
       state.source = source;
       state.allEvents = events;
-      // Births and deaths far outnumber events, so open with the events
-      state.currentFilter = UIManager.getFilteredEvents("Olay").length
-        ? "Olay"
-        : "Hepsi";
+      state.currentFilter = DayView.getDefaultFilter(events);
       UIManager.displayAll();
       UIManager.showView("content");
       APIService.prepareNeighbours(state.date);
@@ -745,9 +445,7 @@ const EventController = {
   showAllEvents() {
     state.showAll = true;
     UIManager.displayEvents();
-    elements.timeline
-      .querySelectorAll("[data-event]")
-      [CONFIG.PAGE_SIZE].focus();
+    elements.timeline.querySelectorAll("[data-event]")[PAGE_SIZE].focus();
   },
 
   handleError(error) {
@@ -763,7 +461,5 @@ const EventController = {
 /**
  * Application Entry Point
  */
-document.addEventListener("DOMContentLoaded", () => {
-  ThemeManager.init();
-  EventController.init();
-});
+ThemeManager.init();
+EventController.init();

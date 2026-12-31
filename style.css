@@ -98,6 +98,12 @@ a {
   color: inherit;
 }
 
+/* A day link without an address is a disabled one */
+.leaf .icon-btn:not([href]) {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
 ul {
   list-style: none;
 }
@@ -182,7 +188,7 @@ svg {
     color: var(--color-paper);
   }
 
-  .leaf .icon-btn:hover:enabled {
+  .leaf .icon-btn[href]:hover {
     background: var(--color-tab);
   }
 

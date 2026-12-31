@@ -5,6 +5,9 @@
     "api/events/*.mjs": {
       "maxDuration": 30
     },
+    "api/page.mjs": {
+      "maxDuration": 30
+    },
     "api/warm.mjs": {
       "maxDuration": 300
     }
@@ -13,6 +16,20 @@
     {
       "path": "/api/warm",
       "schedule": "30 21 * * *"
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/",
+      "destination": "/api/page"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/sitemap"
+    },
+    {
+      "source": "/:slug(\\d{1,2}-[a-z]+)",
+      "destination": "/api/page?slug=:slug"
     }
   ],
   "cleanUrls": true,
@@ -44,15 +61,6 @@
         {
           "key": "Permissions-Policy",
           "value": "geolocation=(), microphone=(), camera=()"
-        }
-      ]
-    },
-    {
-      "source": "/(.*).html",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=0, must-revalidate"
         }
       ]
     },

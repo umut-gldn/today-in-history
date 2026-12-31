@@ -11,14 +11,15 @@
 ## ✨ Özellikler
 
 - 📅 Duvar takvimi tasarımı, telefona uyumlu (pazar ve resmî tatiller kırmızı)
-- ⏪ Gün gün gezme ve istenen tarihe gitme (`?tarih=1998-05-19`)
+- ⏪ Gün gün gezme ve istenen tarihe gitme (`/10-kasim`, `/19-mayis?yil=1998`)
 - 🎉 Yuvarlak yıl dönümleri (10, 25, 50, 100 yıl)
-- 📌 Önemli günlerde sabit öne çıkan olay (`app.js` içinde `HIGHLIGHTS`)
+- 📌 Önemli günlerde sabit öne çıkan olay (`shared/view.js` içinde `HIGHLIGHTS`)
 - 🖼️ Kayıt detayında fotoğraf, özet ve Vikipedi bağlantıları
 - 🔎 Türe göre süzme (olay, doğum, ölüm)
 - 🌓 Gece görünümü
+- 🤖 Her günün kendi adresi, başlığı ve açıklaması var; kayıtlar sayfanın içinde hazır gelir, JavaScript çalıştırmayan botlar da okur
 - 💾 Sonuçlar CDN'de, son açılan 15 gün tarayıcıda saklanır; komşu günler önden yüklenir
-- ⚡ Sıfır bağımlılık - Vanilla JavaScript ve iki küçük Vercel Function
+- ⚡ Sıfır bağımlılık - Vanilla JavaScript ve birkaç küçük Vercel Function
 
 ## 🚀 Hızlı Başlangıç
 
@@ -37,11 +38,13 @@ npx vercel dev
 
 ```
 today-in-history/
-├── index.html      # Ana HTML dosyası
 ├── style.css       # Tüm stiller (gündüz/gece)
 ├── app.js          # JavaScript uygulama mantığı
-├── api/            # Kayıtları hazırlayan ve her gece önbelleği dolduran Vercel Function'lar
+├── shared/         # Tarayıcının ve sunucunun ortak kullandığı takvim ve HTML şablonları
+├── api/            # Sayfayı, kayıtları ve site haritasını hazırlayan, her gece önbelleği dolduran Vercel Function'lar
+├── images/         # Site ikonu ve paylaşım kartı
 ├── fonts/          # Yazı tipleri ve lisansları
+├── robots.txt      # Arama motorlarına site haritasının yeri
 ├── vercel.json     # Vercel deployment config
 ├── .gitignore      # Git ignore kuralları
 └── Readme.md       # Dokümantasyon
@@ -55,7 +58,7 @@ today-in-history/
 
 ## 📖 Veri Kaynakları
 
-Tarayıcı yalnızca `GET /api/events/{ay}-{gün}` adresine istek atar. Function veriyi aşağıdaki kaynaklardan alır, gereken alanları ayıklar ve yanıtı Vercel CDN'inde saklatır. Her gece çalışan `/api/warm` bütün günleri önceden hazırlar; yalnızca Vercel'in zamanlanmış görevi çağırabilir, bunun için projede `CRON_SECRET` ortam değişkeni tanımlı olmalıdır.
+Sayfayı `api/page.mjs` kayıtlarıyla birlikte gönderir. Gün değişince tarayıcı yalnızca `GET /api/events/{ay}-{gün}` adresine istek atar. Function veriyi aşağıdaki kaynaklardan alır, gereken alanları ayıklar ve yanıtı Vercel CDN'inde saklatır. Her gece çalışan `/api/warm` bütün sayfaları önceden hazırlar; yalnızca Vercel'in zamanlanmış görevi çağırabilir, bunun için projede `CRON_SECRET` ortam değişkeni tanımlı olmalıdır.
 
 | Kaynak | Ne zaman | CDN'de |
 | --- | --- | --- |

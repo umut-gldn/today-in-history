@@ -1,47 +1,49 @@
 /**
  * GET /api/warm
  *
- * Runs every night (see "crons" in vercel.json). Asks for every day of the
- * year once, so the CDN already holds them when a visitor comes. It runs in
+ * Runs every night (see "crons" in vercel.json). Asks for every page of
+ * the year once, so the CDN already holds them when a visitor comes. A page
+ * asks for its records in turn, so /api/events is made ready too. It runs in
  * the same region as most visitors, because each region has its own cache.
  *
  * Only Vercel's cron may call it: Vercel sends the CRON_SECRET environment
  * variable in the Authorization header.
  */
+import { Calendar, SITE_URL } from "../shared/calendar.js";
+
 const CONFIG = {
-  API_URL: "https://today-in-history-five.vercel.app/api/events/",
-  DAYS_IN_LEAP_YEAR: 366,
   PARALLEL_REQUESTS: 4,
   // Stop before the function limit; the next run goes on with the rest
   TIME_BUDGET: 240 * 1000,
 };
 
 /**
- * Every "MM-DD" of the year, starting with today
+ * Every page of the year, starting with today
  */
-function getDayKeys() {
-  const monthDay = new Date().toISOString().slice(5, 10);
-  // 2024 is a leap year, so February 29 is included
-  const first = Date.parse(`2024-${monthDay}T00:00:00Z`);
-  const keys = Array.from({ length: CONFIG.DAYS_IN_LEAP_YEAR }, (_, i) =>
-    new Date(first + i * 24 * 60 * 60 * 1000).toISOString().slice(5, 10),
+function getPaths() {
+  const paths = Calendar.getAllDays().map(
+    (date) => `/${Calendar.getSlug(date)}`,
   );
-  // Going over the end of 2024 may repeat or miss a day around February 29
-  return [...new Set([...keys, "02-29"])];
+  const today = `/${Calendar.getSlug(Calendar.getTodayInTurkey())}`;
+  const start = paths.indexOf(today);
+  return ["/", ...paths.slice(start), ...paths.slice(0, start)];
 }
 
-async function warmDay(dayKey, summary) {
+async function warmPage(path, summary) {
   const startedAt = Date.now();
   try {
-    const response = await fetch(CONFIG.API_URL + dayKey);
+    const response = await fetch(SITE_URL + path);
     await response.arrayBuffer();
     if (!response.ok) throw new Error(`HTTP_ERROR_${response.status}`);
 
-    const isHit = response.headers.get("x-vercel-cache") === "HIT";
-    summary[isHit ? "ready" : "prepared"].push(Date.now() - startedAt);
+    // "STALE" was served at once too, and is being renewed in the background
+    const cacheStatus = response.headers.get("x-vercel-cache");
+    summary[["HIT", "STALE"].includes(cacheStatus) ? "ready" : "prepared"].push(
+      Date.now() - startedAt,
+    );
   } catch (error) {
-    console.warn(`${dayKey} could not be warmed:`, error);
-    summary.failed.push(dayKey);
+    console.warn(`${path} could not be warmed:`, error);
+    summary.failed.push(path);
   }
 }
 
@@ -67,20 +69,20 @@ export default async function handler(request, response) {
   }
 
   const deadline = Date.now() + CONFIG.TIME_BUDGET;
-  const queue = getDayKeys();
+  const queue = getPaths();
   const summary = { ready: [], prepared: [], failed: [] };
 
   const worker = async () => {
     while (queue.length > 0 && Date.now() < deadline) {
-      await warmDay(queue.shift(), summary);
+      await warmPage(queue.shift(), summary);
     }
   };
   await Promise.all(Array.from({ length: CONFIG.PARALLEL_REQUESTS }, worker));
 
   return response.status(200).json({
-    ready: { days: summary.ready.length, medianMs: getMedian(summary.ready) },
+    ready: { pages: summary.ready.length, medianMs: getMedian(summary.ready) },
     prepared: {
-      days: summary.prepared.length,
+      pages: summary.prepared.length,
       medianMs: getMedian(summary.prepared),
     },
     failed: summary.failed,
