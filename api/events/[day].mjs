@@ -225,18 +225,20 @@ function isValidDay(day) {
 /**
  * The CDN keeps a separate answer for every query string and only answers GET
  * and HEAD. Anything else would reach Wikipedia each time, so it is refused.
+ * Vercel itself may add the day from the path to the query string.
  */
-function isCacheable(request) {
-  const hasOnlyDay = Object.keys(request.query).every((key) => key === "day");
-  return ["GET", "HEAD"].includes(request.method) && hasOnlyDay;
+function isCacheable({ method, url }, day) {
+  const queryString = url.replace(/^[^?]*\??/, "");
+  return (
+    ["GET", "HEAD"].includes(method) && ["", `day=${day}`].includes(queryString)
+  );
 }
 
 export default async function handler(request, response) {
-  if (!isCacheable(request)) {
+  const { day } = request.query;
+  if (!isCacheable(request, day)) {
     return response.status(400).json({ error: "INVALID_REQUEST" });
   }
-
-  const { day } = request.query;
   if (!isValidDay(day)) {
     return response.status(400).json({ error: "INVALID_DAY" });
   }
