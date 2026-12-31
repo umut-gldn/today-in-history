@@ -17,40 +17,71 @@
     <!-- Styles -->
     <link rel="stylesheet" href="style.css" />
     <!-- Vercel Analytics -->
-    <script
-      defer
-      src="https://cdn.vercel-insights.com/v1/script.debug.js"
-    ></script>
+    <script defer src="/_vercel/insights/script.js"></script>
   </head>
   <body>
-    <div class="container">
-      <!-- Header -->
-      <header>
-        <button
-          class="theme-toggle"
-          id="themeToggle"
-          aria-label="Temayı değiştir"
-        >
-          <span id="themeIcon">🌙</span>
-        </button>
-        <h1>📅 Tarihte Bugün</h1>
-        <div class="date-info" id="currentDate"></div>
-      </header>
+    <!-- Header -->
+    <header class="top-bar">
+      <h1>Tarihte Bugün</h1>
+      <div class="top-actions">
+        <button class="outline-btn" id="todayButton">Bugüne dön</button>
+        <button class="outline-btn" id="themeToggle">Gece görünümü</button>
+      </div>
+    </header>
 
-      <!-- Statistics -->
-      <div id="stats" class="stats"></div>
+    <div class="layout">
+      <!-- Calendar leaf -->
+      <section class="calendar" aria-label="Takvim">
+        <div class="binding" aria-hidden="true"><span></span><span></span></div>
+        <div class="leaf-stack">
+          <div class="leaf" id="leaf" aria-live="polite">
+            <div class="leaf-day" id="leafDay"></div>
+            <div class="leaf-month">
+              <span id="leafMonth"></span> <span id="leafYear"></span>
+            </div>
+            <div class="leaf-weekday" id="leafWeekday"></div>
+            <p class="leaf-note" id="leafNote"></p>
+          </div>
+        </div>
+        <div class="day-nav">
+          <button class="solid-btn" id="prevDay">Önceki gün</button>
+          <button class="solid-btn" id="nextDay">Yaprağı kopar</button>
+        </div>
+        <label class="date-picker">
+          Doğduğun güne git
+          <input type="date" id="dateInput" min="1900-01-01" max="2100-12-31" />
+        </label>
+      </section>
 
-      <!-- Filters -->
-      <div id="filters" class="filter-buttons"></div>
+      <main class="sheet">
+        <!-- Loading State -->
+        <div id="loading" class="status" role="status">Yükleniyor...</div>
 
-      <!-- Loading State -->
-      <div id="loading" class="loading">Yükleniyor...</div>
+        <!-- Error State -->
+        <div id="error" class="status hidden" role="alert">
+          <p id="errorMessage"></p>
+          <button class="solid-btn" id="retryButton">Tekrar dene</button>
+        </div>
 
-      <!-- Error State -->
-      <div id="error" class="error hidden"></div>
+        <div id="content" class="hidden">
+          <!-- Round anniversaries -->
+          <section id="anniversary" class="anniversary"></section>
 
-      <!-- Timeline -->
-      <div id="timeline" class="timeline"></div>
+          <!-- Filters -->
+          <div
+            id="filters"
+            class="filters"
+            role="group"
+            aria-label="Türe göre süz"
+          ></div>
+
+          <!-- Timeline -->
+          <div id="timeline"></div>
+          <button id="showAll" class="solid-btn show-all"></button>
+
+          <p id="source" class="source"></p>
+        </div>
+      </main>
     </div>
 
     <!-- Scripts -->

@@ -4,14 +4,25 @@
  * Configuration Constants
  */
 const CONFIG = {
-  API_URL: "https://api.zumbo.net/tarihtebugun/",
+  // Main source: every day of the year, with photos and article links
+  WIKI_URL: "https://tr.wikipedia.org/api/rest_v1/feed/onthisday/all/",
+  WIKI_SEARCH_URL: "https://tr.wikipedia.org/w/index.php?search=",
+  // Backup source: only knows today, used when Wikipedia is unreachable
+  BACKUP_URL: "https://api.zumbo.net/tarihtebugun/",
+  REQUEST_TIMEOUT: 10 * 1000,
   CACHE_KEY: "tarihtebugun_cache",
-  CACHE_DATE_KEY: "tarihtebugun_cache_date",
-  RATE_LIMIT_KEY: "tarihtebugun_requests",
+  CACHE_DURATION: 12 * 60 * 60 * 1000, // 12 hours
+  BACKUP_CACHE_DURATION: 10 * 60 * 1000, // 10 minutes, then try Wikipedia again
+  MAX_CACHED_DAYS: 10,
   THEME_KEY: "tarihtebugun_theme",
-  CACHE_DURATION: 60 * 60 * 1000, // 60 minutes
-  RATE_LIMIT_WINDOW: 60 * 1000, // 1 minute
-  MAX_REQUESTS: 20,
+  DATE_PARAM: "tarih",
+  MIN_YEAR: 1900,
+  MAX_YEAR: 2100,
+  PAGE_SIZE: 10,
+  MAX_LINKS: 4,
+  LONG_TITLE_LENGTH: 90,
+  EVENT_TYPES: ["Olay", "Doğum", "Ölüm"],
+  ANNIVERSARY_STEPS: [100, 50, 25, 10],
   MONTHS: [
     "Ocak",
     "Şubat",
@@ -41,39 +52,112 @@ const CONFIG = {
  * Application State
  */
 const state = {
+  date: null,
+  followsToday: true,
   allEvents: [],
-  currentFilter: "Tümü",
+  source: null,
+  currentFilter: "Hepsi",
+  openEvent: null,
+  showAll: false,
+  requestId: 0,
 };
 
 /**
  * DOM Elements Cache
  */
 const elements = {
-  currentDate: document.getElementById("currentDate"),
-  stats: document.getElementById("stats"),
-  filters: document.getElementById("filters"),
+  todayButton: document.getElementById("todayButton"),
+  themeToggle: document.getElementById("themeToggle"),
+  leaf: document.getElementById("leaf"),
+  leafMonth: document.getElementById("leafMonth"),
+  leafYear: document.getElementById("leafYear"),
+  leafDay: document.getElementById("leafDay"),
+  leafWeekday: document.getElementById("leafWeekday"),
+  leafNote: document.getElementById("leafNote"),
+  prevDay: document.getElementById("prevDay"),
+  nextDay: document.getElementById("nextDay"),
+  dateInput: document.getElementById("dateInput"),
   loading: document.getElementById("loading"),
   error: document.getElementById("error"),
+  errorMessage: document.getElementById("errorMessage"),
+  retryButton: document.getElementById("retryButton"),
+  content: document.getElementById("content"),
+  anniversary: document.getElementById("anniversary"),
+  filters: document.getElementById("filters"),
   timeline: document.getElementById("timeline"),
-  themeToggle: document.getElementById("themeToggle"),
-  themeIcon: document.getElementById("themeIcon"),
+  showAll: document.getElementById("showAll"),
+  source: document.getElementById("source"),
 };
 
 /**
  * Utility Functions
  */
 const Utils = {
-  getTodayDate() {
-    const now = new Date();
-    return `${now.getDate()}-${now.getMonth()}-${now.getFullYear()}`;
+  pad(number) {
+    return String(number).padStart(2, "0");
   },
 
-  formatDate(date) {
-    const dayName = CONFIG.DAYS[date.getDay()];
-    const day = date.getDate();
-    const month = CONFIG.MONTHS[date.getMonth()];
+  today() {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  },
+
+  isSameDay(a, b) {
+    return a.getTime() === b.getTime();
+  },
+
+  addDays(date, count) {
+    return new Date(
+      date.getFullYear(),
+      date.getMonth(),
+      date.getDate() + count,
+    );
+  },
+
+  isInRange(date) {
     const year = date.getFullYear();
-    return `${dayName}, ${day} ${month} ${year}`;
+    return year >= CONFIG.MIN_YEAR && year <= CONFIG.MAX_YEAR;
+  },
+
+  toIsoDate(date) {
+    return `${date.getFullYear()}-${this.toDayKey(date)}`;
+  },
+
+  toDayKey(date) {
+    return `${this.pad(date.getMonth() + 1)}-${this.pad(date.getDate())}`;
+  },
+
+  /**
+   * Parse "YYYY-MM-DD"
+   * @returns {Date|null} - null for malformed, impossible or out of range dates
+   */
+  parseIsoDate(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || "");
+    if (!match) return null;
+
+    const date = new Date(+match[1], +match[2] - 1, +match[3]);
+    const isReal = this.toIsoDate(date) === value;
+    return isReal && this.isInRange(date) ? date : null;
+  },
+
+  /**
+   * Year that "x yıl önce" is counted from. When a birthday far in the past is
+   * opened, events are still counted from the current year.
+   */
+  getReferenceYear(date) {
+    const currentYear = this.today().getFullYear();
+    const isNearby = Math.abs(date.getFullYear() - currentYear) <= 1;
+    return isNearby ? date.getFullYear() : currentYear;
+  },
+
+  getYearsAgo(year) {
+    const difference = this.getReferenceYear(state.date) - year;
+    // There is no year 0 between BC and AD
+    return year < 0 ? difference - 1 : difference;
+  },
+
+  formatYear(year) {
+    return year < 0 ? `MÖ ${-year}` : String(year);
   },
 
   toggleElement(element, show) {
@@ -83,22 +167,20 @@ const Utils = {
   escapeHtml(text) {
     const div = document.createElement("div");
     div.textContent = text;
-    return div.innerHTML;
+    return div.innerHTML.replace(/"/g, "&quot;");
   },
 
   /**
-   * Extract unique event types from events array
-   * @param {Array} events - Array of event objects
-   * @returns {Array} - Array of unique event types with 'Tümü' prepended
+   * Accept only https links on the expected domain
    */
-  getEventTypes(events) {
-    const types = new Set();
-    events.forEach((event) => {
-      if (event.Durum) {
-        types.add(event.Durum);
-      }
-    });
-    return ["Tümü", ...Array.from(types).sort()];
+  safeUrl(url, domain) {
+    try {
+      const { protocol, hostname } = new URL(url);
+      const isExpected = hostname === domain || hostname.endsWith(`.${domain}`);
+      return protocol === "https:" && isExpected ? url : null;
+    } catch {
+      return null;
+    }
   },
 };
 
@@ -125,83 +207,35 @@ const StorageManager = {
       return false;
     }
   },
-
-  remove(key) {
-    try {
-      localStorage.removeItem(key);
-      return true;
-    } catch (error) {
-      console.error(`Storage remove error for key "${key}":`, error);
-      return false;
-    }
-  },
 };
 
 /**
- * Cache Manager - Handles data caching with date validation
+ * Cache Manager - Keeps the most recently loaded days
  */
 const CacheManager = {
-  isValidDate() {
-    const today = Utils.getTodayDate();
-    const cachedDate = localStorage.getItem(CONFIG.CACHE_DATE_KEY);
-
-    if (cachedDate !== today) {
-      console.log("New day detected, clearing cache...");
-      this.clear();
-      localStorage.setItem(CONFIG.CACHE_DATE_KEY, today);
-      return false;
-    }
-    return true;
+  getDays() {
+    return StorageManager.get(CONFIG.CACHE_KEY)?.days || {};
   },
 
-  get() {
-    if (!this.isValidDate()) return null;
-
-    const cached = StorageManager.get(CONFIG.CACHE_KEY);
+  get(dayKey) {
+    const cached = this.getDays()[dayKey];
     if (!cached) return null;
 
-    const now = Date.now();
-    if (now - cached.timestamp > CONFIG.CACHE_DURATION) {
-      this.clear();
-      return null;
-    }
-
-    return cached.events;
+    const duration =
+      cached.source === "wiki"
+        ? CONFIG.CACHE_DURATION
+        : CONFIG.BACKUP_CACHE_DURATION;
+    return Date.now() - cached.timestamp < duration ? cached : null;
   },
 
-  set(events) {
-    const data = {
-      events,
-      timestamp: Date.now(),
-    };
-    StorageManager.set(CONFIG.CACHE_KEY, data);
-    localStorage.setItem(CONFIG.CACHE_DATE_KEY, Utils.getTodayDate());
-  },
+  set(dayKey, result) {
+    const days = this.getDays();
+    days[dayKey] = { ...result, timestamp: Date.now() };
 
-  clear() {
-    StorageManager.remove(CONFIG.CACHE_KEY);
-  },
-};
-
-/**
- * Rate Limiter - Prevents API abuse
- */
-const RateLimiter = {
-  check() {
-    const now = Date.now();
-    let requests = StorageManager.get(CONFIG.RATE_LIMIT_KEY) || [];
-
-    // Remove old requests
-    requests = requests.filter((time) => now - time < CONFIG.RATE_LIMIT_WINDOW);
-
-    if (requests.length >= CONFIG.MAX_REQUESTS) {
-      return false;
-    }
-
-    // Add new request
-    requests.push(now);
-    StorageManager.set(CONFIG.RATE_LIMIT_KEY, requests);
-    return true;
+    const newest = Object.entries(days)
+      .sort(([, a], [, b]) => b.timestamp - a.timestamp)
+      .slice(0, CONFIG.MAX_CACHED_DAYS);
+    StorageManager.set(CONFIG.CACHE_KEY, { days: Object.fromEntries(newest) });
   },
 };
 
@@ -210,46 +244,131 @@ const RateLimiter = {
  */
 const ThemeManager = {
   init() {
-    const savedTheme = localStorage.getItem(CONFIG.THEME_KEY) || "light";
-    this.setTheme(savedTheme, false);
-    this.attachEventListener();
+    this.setTheme(this.getSavedTheme());
+    elements.themeToggle.addEventListener("click", () => this.toggle());
   },
 
-  setTheme(theme, animate = true) {
-    const html = document.documentElement;
-    const icon = elements.themeIcon;
-
-    if (!animate) {
-      html.style.transition = "none";
+  getSavedTheme() {
+    try {
+      return localStorage.getItem(CONFIG.THEME_KEY) || "light";
+    } catch {
+      return "light";
     }
+  },
 
-    if (theme === "dark") {
-      html.setAttribute("data-theme", "dark");
-      icon.textContent = "☀️";
+  setTheme(theme) {
+    const isDark = theme === "dark";
+    if (isDark) {
+      document.documentElement.setAttribute("data-theme", "dark");
     } else {
-      html.removeAttribute("data-theme");
-      icon.textContent = "🌙";
+      document.documentElement.removeAttribute("data-theme");
     }
-
-    localStorage.setItem(CONFIG.THEME_KEY, theme);
-
-    if (!animate) {
-      setTimeout(() => {
-        html.style.transition = "";
-      }, 0);
-    }
+    elements.themeToggle.textContent = isDark
+      ? "Gündüz görünümü"
+      : "Gece görünümü";
   },
 
   toggle() {
-    const currentTheme = document.documentElement.getAttribute("data-theme");
-    const newTheme = currentTheme === "dark" ? "light" : "dark";
+    const isDark = document.documentElement.hasAttribute("data-theme");
+    const newTheme = isDark ? "light" : "dark";
     this.setTheme(newTheme);
+    try {
+      localStorage.setItem(CONFIG.THEME_KEY, newTheme);
+    } catch (error) {
+      console.error("Theme could not be saved:", error);
+    }
+  },
+};
+
+/**
+ * Event Mapper - Turns both API formats into { year, type, text, pages }
+ */
+const EventMapper = {
+  fromWiki(data) {
+    const groups = [
+      ["Olay", data.events],
+      ["Doğum", data.births],
+      ["Ölüm", data.deaths],
+    ];
+    const events = groups.flatMap(([type, items]) =>
+      (items || []).map((item) => ({
+        year: item.year,
+        type,
+        text: item.text,
+        pages: this.mapPages(item.pages),
+      })),
+    );
+    return this.clean(events);
   },
 
-  attachEventListener() {
-    elements.themeToggle.addEventListener("click", () => {
-      this.toggle();
+  fromBackup(data) {
+    const events = data.tarihtebugun.map((item) => ({
+      year: parseInt(item.Yil, 10),
+      type: item.Durum,
+      text: item.Olay,
+      pages: [],
+    }));
+    return this.clean(events);
+  },
+
+  mapPages(pages) {
+    return (pages || [])
+      .map((page) => {
+        const image = page.thumbnail?.source || "";
+        return {
+          title: page.titles?.normalized || page.title,
+          url: Utils.safeUrl(page.content_urls?.desktop?.page, "wikipedia.org"),
+          extract: page.extract || "",
+          // SVG thumbnails are flags, maps and emblems, not photos
+          image: image.includes(".svg")
+            ? null
+            : Utils.safeUrl(image, "wikimedia.org"),
+        };
+      })
+      .filter((page) => page.url && !/^(MÖ )?\d+$/.test(page.title));
+  },
+
+  clean(events) {
+    const valid = events.filter(
+      (event) =>
+        Number.isInteger(event.year) &&
+        event.text &&
+        CONFIG.EVENT_TYPES.includes(event.type),
+    );
+    return this.removeDuplicates(valid).sort((a, b) => b.year - a.year);
+  },
+
+  /**
+   * Drop repeated records, and events that only repeat a listed birth or death
+   * (e.g. "Tevfik İleri, Ankara'da öldü" next to the death record of the same person)
+   */
+  removeDuplicates(events) {
+    const people = events
+      .filter((event) => event.type !== "Olay")
+      .map((event) => ({ ...event, name: event.text.split(/[,(]/)[0].trim() }));
+    const seen = new Set();
+
+    return events.filter((event) => {
+      const key = `${event.year}|${event.type}|${event.text}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+
+      if (event.type !== "Olay") return true;
+      return !people.some((person) => this.isSameOccasion(event, person));
     });
+  },
+
+  isSameOccasion(event, person) {
+    const ending =
+      person.type === "Ölüm"
+        ? /(öldü|vefat etti|hayatını kaybetti|yaşamını yitirdi)\.?$/
+        : /(doğdu|dünyaya geldi)\.?$/;
+    return (
+      event.year === person.year &&
+      person.name.includes(" ") &&
+      event.text.includes(person.name) &&
+      ending.test(event.text.trim())
+    );
   },
 };
 
@@ -257,35 +376,51 @@ const ThemeManager = {
  * API Service - Handles API communication
  */
 const APIService = {
-  async fetchEvents() {
-    // Check cache first
-    const cachedEvents = CacheManager.get();
-    if (cachedEvents) {
-      console.log("Data loaded from cache");
-      return cachedEvents;
-    }
-
-    // Rate limit check
-    if (!RateLimiter.check()) {
-      throw new Error("RATE_LIMIT_EXCEEDED");
-    }
-
-    const response = await fetch(CONFIG.API_URL);
-
+  async fetchJson(url) {
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(CONFIG.REQUEST_TIMEOUT),
+    });
     if (!response.ok) {
       throw new Error(`HTTP_ERROR_${response.status}`);
     }
+    return response.json();
+  },
 
-    const data = await response.json();
+  async fetchFromWiki(date) {
+    const day = Utils.toDayKey(date).replace("-", "/");
+    const events = EventMapper.fromWiki(
+      await this.fetchJson(CONFIG.WIKI_URL + day),
+    );
+    if (events.length === 0) {
+      throw new Error("INVALID_RESPONSE");
+    }
+    return { source: "wiki", events };
+  },
 
+  async fetchFromBackup() {
+    const data = await this.fetchJson(CONFIG.BACKUP_URL);
     if (!data.success || !data.tarihtebugun) {
       throw new Error("INVALID_RESPONSE");
     }
+    return { source: "backup", events: EventMapper.fromBackup(data) };
+  },
 
-    // Cache the data
-    CacheManager.set(data.tarihtebugun);
+  async fetchEvents(date) {
+    const dayKey = Utils.toDayKey(date);
+    const cached = CacheManager.get(dayKey);
+    if (cached) return cached;
 
-    return data.tarihtebugun;
+    let result;
+    try {
+      result = await this.fetchFromWiki(date);
+    } catch (error) {
+      if (dayKey !== Utils.toDayKey(Utils.today())) throw error;
+      console.warn("Wikipedia failed, using the backup source:", error);
+      result = await this.fetchFromBackup();
+    }
+
+    CacheManager.set(dayKey, result);
+    return result;
   },
 };
 
@@ -293,120 +428,236 @@ const APIService = {
  * UI Manager - Handles all UI rendering
  */
 const UIManager = {
-  displayCurrentDate() {
-    elements.currentDate.textContent = Utils.formatDate(new Date());
+  displayLeaf(date) {
+    const year = date.getFullYear();
+    const dayOfYear = Math.round(
+      (Date.UTC(year, date.getMonth(), date.getDate()) - Date.UTC(year, 0, 0)) /
+        (24 * 60 * 60 * 1000),
+    );
+    const isLeapYear = new Date(year, 1, 29).getMonth() === 1;
+    const daysLeft = (isLeapYear ? 366 : 365) - dayOfYear;
+
+    elements.leafMonth.textContent = CONFIG.MONTHS[date.getMonth()];
+    elements.leafYear.textContent = year;
+    elements.leafDay.textContent = date.getDate();
+    elements.leafWeekday.textContent = CONFIG.DAYS[date.getDay()];
+    elements.leafNote.textContent =
+      daysLeft === 0
+        ? `Yılın ${dayOfYear}. ve son günü.`
+        : `Yılın ${dayOfYear}. günü. Yılın bitmesine ${daysLeft} gün var.`;
+    elements.dateInput.value = Utils.toIsoDate(date);
+    elements.prevDay.disabled = !Utils.isInRange(Utils.addDays(date, -1));
+    elements.nextDay.disabled = !Utils.isInRange(Utils.addDays(date, 1));
   },
 
-  displayStats(events) {
-    // Get unique event types dynamically
-    const eventTypes = Utils.getEventTypes(events);
-
-    // Count events by type (excluding 'Tümü')
-    const stats = {};
-    eventTypes
-      .filter((type) => type !== "Tümü")
-      .forEach((type) => {
-        stats[type] = 0;
-      });
-
-    events.forEach((event) => {
-      if (event.Durum && stats.hasOwnProperty(event.Durum)) {
-        stats[event.Durum]++;
-      }
-    });
-
-    // Build stats HTML
-    const statsCards = Object.entries(stats)
-      .map(
-        ([type, count]) => `
-                <div class="stat-card">
-                    <span class="stat-number">${count}</span>
-                    <span class="stat-label">${type}</span>
-                </div>
-            `,
-      )
-      .join("");
-
-    const statsHTML = `
-            <div class="stat-card">
-                <span class="stat-number">${events.length}</span>
-                <span class="stat-label">Toplam Olay</span>
-            </div>
-            ${statsCards}
-        `;
-
-    elements.stats.innerHTML = statsHTML;
+  tearLeaf() {
+    const torn = elements.leaf.cloneNode(true);
+    torn.removeAttribute("id");
+    torn.removeAttribute("aria-live");
+    torn.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
+    torn.setAttribute("aria-hidden", "true");
+    torn.classList.add("torn");
+    elements.leaf.after(torn);
+    setTimeout(() => torn.remove(), 600);
   },
 
-  displayFilters() {
-    // Get dynamic event types
-    const eventTypes = Utils.getEventTypes(state.allEvents);
-
-    const filtersHTML = eventTypes
-      .map(
-        (filter) => `
-                <button class="filter-btn ${filter === state.currentFilter ? "active" : ""}" 
-                        data-filter="${filter}">
-                    ${filter}
-                </button>
-            `,
-      )
-      .join("");
-
-    elements.filters.innerHTML = filtersHTML;
-    this.attachFilterListeners();
+  describeAge(event) {
+    const yearsAgo = Utils.getYearsAgo(event.year);
+    if (yearsAgo === 0) return `${event.type}, bu yıl`;
+    return yearsAgo > 0 ? `${event.type}, ${yearsAgo} yıl önce` : event.type;
   },
 
-  attachFilterListeners() {
-    elements.filters.querySelectorAll(".filter-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        EventController.filterEvents(btn.dataset.filter);
-      });
-    });
+  /**
+   * Sentence for a round anniversary, e.g. "90 yıl önce öldü: Miguel de Unamuno"
+   */
+  describeAnniversary({ event, yearsAgo }) {
+    const verbs = { Olay: "", Doğum: " doğdu", Ölüm: " öldü" };
+    return `${yearsAgo} yıl önce${verbs[event.type]}: ${event.text}`;
   },
 
-  displayEvents(events) {
-    const filtered =
-      state.currentFilter === "Tümü"
-        ? events
-        : events.filter((e) => e.Durum === state.currentFilter);
+  /**
+   * Round anniversaries, most special first: 100s, 50s, 25s, 10s.
+   * Events come before births and deaths within the same step.
+   */
+  getAnniversaries(events) {
+    const { ANNIVERSARY_STEPS, EVENT_TYPES } = CONFIG;
+    return events
+      .map((event) => {
+        const yearsAgo = Utils.getYearsAgo(event.year);
+        const rank = ANNIVERSARY_STEPS.findIndex((s) => yearsAgo % s === 0);
+        return { event, yearsAgo, rank };
+      })
+      .filter(({ yearsAgo, rank }) => yearsAgo > 0 && rank !== -1)
+      .sort(
+        (a, b) =>
+          a.rank - b.rank ||
+          EVENT_TYPES.indexOf(a.event.type) - EVENT_TYPES.indexOf(b.event.type),
+      );
+  },
 
-    const sorted = filtered.sort((a, b) => parseInt(b.Yil) - parseInt(a.Yil));
-
-    if (sorted.length === 0) {
-      elements.timeline.innerHTML =
-        '<div class="no-events">Bu kategoride olay bulunamadı.</div>';
+  displayAnniversary() {
+    const [lead, ...others] = this.getAnniversaries(state.allEvents);
+    if (!lead) {
+      elements.anniversary.innerHTML = "";
       return;
     }
 
-    const eventsHTML = sorted
-      .map(
-        (event) => `
-                <div class="timeline-item">
-                    <div>
-                        <span class="event-year">${Utils.escapeHtml(event.Yil)}</span>
-                        <span class="event-type ${event.Durum}">${Utils.escapeHtml(event.Durum)}</span>
-                    </div>
-                    <div class="event-description">${Utils.escapeHtml(event.Olay)}</div>
-                </div>
-            `,
-      )
+    const title = this.describeAnniversary(lead);
+    const isLong = title.length > CONFIG.LONG_TITLE_LENGTH;
+    const othersHTML = others
+      .slice(0, 2)
+      .map((item) => {
+        return `<li>${Utils.escapeHtml(this.describeAnniversary(item))}</li>`;
+      })
       .join("");
 
-    elements.timeline.innerHTML = eventsHTML;
+    elements.anniversary.innerHTML = `
+            <h2>Bu yıl yuvarlak yıl dönümü</h2>
+            <div class="anniversary-lead">
+                <p class="anniversary-title ${isLong ? "long" : ""}">${Utils.escapeHtml(title)}</p>
+                ${this.getPhotoHTML(this.getMainPage(lead.event))}
+            </div>
+            ${othersHTML ? `<ul class="anniversary-more">${othersHTML}</ul>` : ""}
+        `;
   },
 
-  showLoading(show) {
-    Utils.toggleElement(elements.loading, show);
+  displayFilters() {
+    const filters = ["Hepsi", ...CONFIG.EVENT_TYPES];
+    elements.filters.innerHTML = filters
+      .map((filter) => {
+        const isActive = filter === state.currentFilter;
+        const count = this.getFilteredEvents(filter).length;
+        return `
+                <button class="filter-btn" aria-pressed="${isActive}" data-filter="${filter}">
+                    ${filter} ${count}
+                </button>
+            `;
+      })
+      .join("");
+  },
+
+  getFilteredEvents(filter) {
+    return filter === "Hepsi"
+      ? state.allEvents
+      : state.allEvents.filter((event) => event.type === filter);
+  },
+
+  displayEvents() {
+    const filtered = this.getFilteredEvents(state.currentFilter);
+    const visible = state.showAll
+      ? filtered
+      : filtered.slice(0, CONFIG.PAGE_SIZE);
+    const hiddenCount = filtered.length - visible.length;
+
+    elements.timeline.innerHTML = visible.length
+      ? visible.map((event) => this.getEventHTML(event)).join("")
+      : '<p class="no-events">Bu kategoride olay bulunamadı.</p>';
+
+    elements.showAll.textContent = `Kalan ${hiddenCount} kaydı göster`;
+    Utils.toggleElement(elements.showAll, hiddenCount > 0);
+  },
+
+  getEventHTML(event) {
+    const index = state.allEvents.indexOf(event);
+    const isOpen = state.openEvent === index;
+    const year = Utils.formatYear(event.year);
+
+    return `
+                <article class="timeline-item">
+                    <button class="timeline-toggle" aria-expanded="${isOpen}" data-event="${index}">
+                        <span class="event-year ${event.type} ${year.length > 4 ? "long" : ""}">${year}</span>
+                        <span class="event-text">${Utils.escapeHtml(event.text)}<span class="event-meta">${this.describeAge(event)}</span></span>
+                    </button>
+                    ${isOpen ? this.getDetailHTML(event) : ""}
+                </article>
+            `;
+  },
+
+  /**
+   * For births and deaths the first article is the person. For events, the
+   * longest title is usually the most specific one ("Manhattan Köprüsü" rather
+   * than "Manhattan"), and articles with a photo are preferred.
+   */
+  getMainPage(event) {
+    if (event.type !== "Olay") return event.pages[0];
+
+    const withPhoto = event.pages.filter((page) => page.image);
+    const candidates = withPhoto.length ? withPhoto : event.pages;
+    return [...candidates].sort((a, b) => b.title.length - a.title.length)[0];
+  },
+
+  getPhotoHTML(page) {
+    if (!page?.image) return "";
+    return `
+                <figure>
+                    <img src="${Utils.escapeHtml(page.image)}" alt="" loading="lazy" />
+                    <figcaption>${Utils.escapeHtml(page.title)}</figcaption>
+                </figure>
+            `;
+  },
+
+  getDetailHTML(event) {
+    const mainPage = this.getMainPage(event);
+    if (!mainPage) {
+      const query = encodeURIComponent(event.text.split(/[,(.]/)[0]);
+      return `
+                    <div class="event-detail">
+                        <ul class="event-links">
+                            ${this.getLinkHTML(CONFIG.WIKI_SEARCH_URL + query, "Vikipedi'de ara")}
+                        </ul>
+                    </div>
+                `;
+    }
+
+    const linksHTML = [
+      mainPage,
+      ...event.pages.filter((page) => page !== mainPage),
+    ]
+      .slice(0, CONFIG.MAX_LINKS)
+      .map((page) => this.getLinkHTML(page.url, `Vikipedi: ${page.title}`))
+      .join("");
+
+    return `
+                <div class="event-detail">
+                    ${this.getPhotoHTML(mainPage)}
+                    <div>
+                        <p>${Utils.escapeHtml(mainPage.extract)}</p>
+                        <ul class="event-links">${linksHTML}</ul>
+                    </div>
+                </div>
+            `;
+  },
+
+  getLinkHTML(url, label) {
+    return `<li><a href="${Utils.escapeHtml(url)}" target="_blank" rel="noopener">${Utils.escapeHtml(label)}</a></li>`;
+  },
+
+  displaySource() {
+    elements.source.innerHTML =
+      state.source === "wiki"
+        ? 'Metin ve görseller <a href="https://tr.wikipedia.org/" target="_blank" rel="noopener">Vikipedi</a>\'den, CC BY-SA. Görsellerin lisansı kendi sayfasında yazar.'
+        : 'Vikipedi\'ye ulaşılamadı, kayıtlar <a href="https://api.zumbo.net/" target="_blank" rel="noopener">Zumbo API</a>\'den geldi.';
+  },
+
+  displayAll() {
+    this.displayAnniversary();
+    this.displayFilters();
+    this.displayEvents();
+    this.displaySource();
+  },
+
+  /**
+   * Show one of: loading, error, content
+   */
+  showView(view) {
+    Utils.toggleElement(elements.loading, view === "loading");
+    Utils.toggleElement(elements.error, view === "error");
+    Utils.toggleElement(elements.content, view === "content");
   },
 
   showError(message) {
-    elements.error.textContent = message;
-    Utils.toggleElement(elements.error, true);
-  },
-
-  hideError() {
-    Utils.toggleElement(elements.error, false);
+    elements.errorMessage.textContent = message;
+    this.showView("error");
   },
 };
 
@@ -414,53 +665,120 @@ const UIManager = {
  * Event Controller - Manages application logic
  */
 const EventController = {
-  async init() {
-    UIManager.displayCurrentDate();
-    await this.loadEvents();
+  init() {
+    this.attachListeners();
+    this.openDateFromUrl();
+  },
+
+  attachListeners() {
+    elements.todayButton.addEventListener("click", () => {
+      this.goToDate(Utils.today());
+    });
+    elements.prevDay.addEventListener("click", () => {
+      this.goToDate(Utils.addDays(state.date, -1));
+    });
+    elements.nextDay.addEventListener("click", () => {
+      UIManager.tearLeaf();
+      this.goToDate(Utils.addDays(state.date, 1));
+    });
+    elements.dateInput.addEventListener("change", () => {
+      const date = Utils.parseIsoDate(elements.dateInput.value);
+      if (date) this.goToDate(date);
+    });
+    elements.retryButton.addEventListener("click", () => this.loadEvents());
+    elements.showAll.addEventListener("click", () => this.showAllEvents());
+
+    elements.filters.addEventListener("click", (e) => {
+      const button = e.target.closest("[data-filter]");
+      if (button) this.filterEvents(button.dataset.filter);
+    });
+    elements.timeline.addEventListener("click", (e) => {
+      const button = e.target.closest("[data-event]");
+      if (button) this.toggleEvent(Number(button.dataset.event));
+    });
+
+    window.addEventListener("popstate", () => this.openDateFromUrl());
+    // A tab left open overnight moves on to the new day
+    document.addEventListener("visibilitychange", () => {
+      const isStale =
+        state.followsToday && !Utils.isSameDay(state.date, Utils.today());
+      if (!document.hidden && isStale) this.openDate(Utils.today());
+    });
+  },
+
+  openDateFromUrl() {
+    const params = new URLSearchParams(location.search);
+    const date = Utils.parseIsoDate(params.get(CONFIG.DATE_PARAM));
+    this.openDate(date || Utils.today());
+  },
+
+  goToDate(date) {
+    if (Utils.isSameDay(date, state.date)) return;
+
+    const isToday = Utils.isSameDay(date, Utils.today());
+    const query = `?${CONFIG.DATE_PARAM}=${Utils.toIsoDate(date)}`;
+    history.pushState(null, "", isToday ? location.pathname : query);
+    this.openDate(date);
+  },
+
+  openDate(date) {
+    state.date = date;
+    state.followsToday = Utils.isSameDay(date, Utils.today());
+    state.currentFilter = "Hepsi";
+    state.openEvent = null;
+    state.showAll = false;
+
+    UIManager.displayLeaf(date);
+    this.loadEvents();
   },
 
   async loadEvents() {
+    // Only the latest request may draw, so fast day changes never mix
+    const requestId = ++state.requestId;
+    UIManager.showView("loading");
+
     try {
-      UIManager.showLoading(true);
-      UIManager.hideError();
+      const { source, events } = await APIService.fetchEvents(state.date);
+      if (requestId !== state.requestId) return;
 
-      state.allEvents = await APIService.fetchEvents();
-
-      UIManager.displayStats(state.allEvents);
-      UIManager.displayFilters();
-      UIManager.displayEvents(state.allEvents);
+      state.source = source;
+      state.allEvents = events;
+      UIManager.displayAll();
+      UIManager.showView("content");
     } catch (error) {
-      this.handleError(error);
-    } finally {
-      UIManager.showLoading(false);
+      if (requestId === state.requestId) this.handleError(error);
     }
   },
 
   filterEvents(filter) {
     state.currentFilter = filter;
+    state.openEvent = null;
+    state.showAll = false;
     UIManager.displayFilters();
-    UIManager.displayEvents(state.allEvents);
+    UIManager.displayEvents();
+    elements.filters.querySelector(`[data-filter="${filter}"]`).focus();
+  },
+
+  toggleEvent(index) {
+    state.openEvent = state.openEvent === index ? null : index;
+    UIManager.displayEvents();
+    elements.timeline.querySelector(`[data-event="${index}"]`).focus();
+  },
+
+  showAllEvents() {
+    state.showAll = true;
+    UIManager.displayEvents();
+    elements.timeline
+      .querySelectorAll("[data-event]")
+      [CONFIG.PAGE_SIZE].focus();
   },
 
   handleError(error) {
     console.error("Application error:", error);
 
-    const errorMessages = {
-      RATE_LIMIT_EXCEEDED:
-        "⚠️ Çok fazla istek gönderildi. Lütfen 1 dakika bekleyip tekrar deneyin.",
-      HTTP_ERROR_429:
-        "⚠️ API rate limit aşıldı. Lütfen daha sonra tekrar deneyin.",
-      INVALID_RESPONSE: "⚠️ Sunucudan geçersiz yanıt alındı.",
-      "Failed to fetch": "🌐 İnternet bağlantınızı kontrol edin.",
-    };
-
-    const message =
-      errorMessages[error.message] ||
-      errorMessages[
-        Object.keys(errorMessages).find((key) => error.message.includes(key))
-      ] ||
-      "Veriler yüklenirken bir hata oluştu. Lütfen daha sonra tekrar deneyin.";
-
+    const message = navigator.onLine
+      ? "Bu günün kayıtları alınamadı. Birazdan tekrar deneyin."
+      : "İnternet bağlantısı yok. Bağlanınca tekrar deneyin.";
     UIManager.showError(message);
   },
 };

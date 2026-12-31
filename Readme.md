@@ -10,22 +10,23 @@
 
 ## ✨ Özellikler
 
-- 🎨 Modern ve responsive tasarım
-- 🌓 Dark/Light mode desteği
-- 📊 Canlı istatistikler ve filtreleme
-- 💾 Akıllı cache sistemi (60 dakika)
-- 🚦 Rate limit koruması (20 istek/dakika)
-- 🌙 Otomatik gece yarısı güncellemesi
+- 📅 Duvar takvimi tasarımı, telefona uyumlu
+- ⏪ Gün gün gezme ve istenen tarihe gitme (`?tarih=1998-05-19`)
+- 🎉 Yuvarlak yıl dönümleri (10, 25, 50, 100 yıl)
+- 🖼️ Kayıt detayında fotoğraf, özet ve Vikipedi bağlantıları
+- 🔎 Türe göre süzme (olay, doğum, ölüm)
+- 🌓 Gece görünümü
+- 💾 Son açılan 10 günü saklayan cache
 - ⚡ Sıfır bağımlılık - Vanilla JavaScript
 
 ## 🚀 Hızlı Başlangıç
 
 ```bash
 # Repoyu klonla
-git clone https://github.com/kullaniciadi/tarihte-bugun.git
+git clone https://github.com/umut-gldn/today-in-history.git
 
 # Proje klasörüne gir
-cd tarihte-bugun
+cd today-in-history
 
 # index.html dosyasını tarayıcıda aç
 open index.html
@@ -34,54 +35,28 @@ open index.html
 ## 📁 Proje Yapısı
 
 ```
-tarihte-bugun/
+today-in-history/
 ├── index.html      # Ana HTML dosyası
-├── style.css       # Tüm stiller (Light/Dark mode)
+├── style.css       # Tüm stiller (gündüz/gece)
 ├── app.js          # JavaScript uygulama mantığı
+├── fonts/          # Yazı tipleri ve lisansları
 ├── vercel.json     # Vercel deployment config
 ├── .gitignore      # Git ignore kuralları
-└── README.md       # Dokümantasyon
+└── Readme.md       # Dokümantasyon
 ```
 
 ## 🛠️ Teknolojiler
 
 - **HTML5** - Semantik yapı
-- **CSS3** - Gradient, glassmorphism, animations, CSS Variables
-- **JavaScript ES6+** - Fetch API, LocalStorage, async/await, Module Pattern
-- **API** - [Zumbo Tarihte Bugün API](https://api.zumbo.net/tarihtebugun/)
+- **CSS3** - Grid, CSS Variables, animasyon
+- **JavaScript ES6+** - Fetch API, LocalStorage, History API, async/await
 
-## 📖 API Detayları
+## 📖 Veri Kaynakları
 
-```javascript
-// Endpoint
-GET https://api.zumbo.net/tarihtebugun/
-
-// Rate Limit: 20 istek/dakika
-// Cache: 60 dakika
-// Güncelleme: Her gece 00:00-01:00
-```
-
-## 🔧 Cache & Rate Limit
-
-Uygulama otomatik olarak:
-
-- ✅ API yanıtlarını 60 dakika cache'ler
-- ✅ Dakikada 20 istekten fazla göndermeyi engeller
-- ✅ **Her sayfa yüklendiğinde tarihi kontrol eder**
-- ✅ Yeni gün başladıysa cache'i otomatik temizler
-- ✅ Rate limit aşımında kullanıcıyı uyarır
-
-### Nasıl Çalışır?
-
-```javascript
-// Sayfa her açıldığında:
-1. LocalStorage'dan son cache tarihini oku
-2. Bugünün tarihi ile karşılaştır
-3. Tarih değiştiyse → Cache'i temizle + API'den yeni veri çek
-4. Tarih aynıysa → Cache'den oku (60 dakika süreli)
-```
-
-Bu sayede kullanıcı sayfayı kapattıktan sonra yeni bir günde açtığında otomatik olarak güncel verileri görür!
+| Kaynak | Ne zaman | Cache |
+| --- | --- | --- |
+| [Vikipedi](https://tr.wikipedia.org/api/rest_v1/) `feed/onthisday/all/{ay}/{gün}` | Her gün için ana kaynak | 12 saat |
+| [Zumbo](https://api.zumbo.net/tarihtebugun/) | Vikipedi yanıt vermezse, yalnızca bugün için | 10 dakika |
 
 ## 📄 Lisans
 
@@ -89,6 +64,8 @@ MIT License - Detaylar için [LICENSE](LICENSE) dosyasına bakın.
 
 ## 🙏 Teşekkürler
 
-- [Zumbo API](https://api.zumbo.net/) - Veri sağlayıcı
+- [Vikipedi](https://tr.wikipedia.org/) - Veri sağlayıcı (CC BY-SA)
+- [Zumbo API](https://api.zumbo.net/) - Yedek veri sağlayıcı
+- [Alfa Slab One](https://fonts.google.com/specimen/Alfa+Slab+One) ve [Archivo](https://fonts.google.com/specimen/Archivo) - Yazı tipleri (OFL)
 
 ---
