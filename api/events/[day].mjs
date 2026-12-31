@@ -17,9 +17,9 @@ const CONFIG = {
   MAX_RELATED: 3,
   MAX_EXTRACT_LENGTH: 450,
   EVENT_TYPES: ["Olay", "Doğum", "Ölüm"],
-  // Fresh for a day. After that the old answer is still served at once while
+  // Fresh for a week. After that the old answer is still served at once while
   // a new one is fetched in the background, for up to 30 days.
-  WIKI_CDN_CACHE: "max-age=86400, stale-while-revalidate=2592000",
+  WIKI_CDN_CACHE: "max-age=604800, stale-while-revalidate=2592000",
   BACKUP_CDN_CACHE: "max-age=600",
 };
 

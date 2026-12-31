@@ -4,8 +4,17 @@
   "functions": {
     "api/events/*.mjs": {
       "maxDuration": 30
+    },
+    "api/warm.mjs": {
+      "maxDuration": 300
     }
   },
+  "crons": [
+    {
+      "path": "/api/warm",
+      "schedule": "30 21 * * *"
+    }
+  ],
   "cleanUrls": true,
   "trailingSlash": false,
   "headers": [
