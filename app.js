@@ -13,7 +13,7 @@ const CONFIG = {
   CACHE_KEY: "tarihtebugun_cache",
   CACHE_DURATION: 12 * 60 * 60 * 1000, // 12 hours
   BACKUP_CACHE_DURATION: 10 * 60 * 1000, // 10 minutes, then try Wikipedia again
-  MAX_CACHED_DAYS: 10,
+  MAX_CACHED_DAYS: 7,
   THEME_KEY: "tarihtebugun_theme",
   DATE_PARAM: "tarih",
   MIN_YEAR: 1900,
@@ -56,7 +56,7 @@ const state = {
   followsToday: true,
   allEvents: [],
   source: null,
-  currentFilter: "Hepsi",
+  currentFilter: "Olay",
   openEvent: null,
   showAll: false,
   requestId: 0,
@@ -235,7 +235,15 @@ const CacheManager = {
     const newest = Object.entries(days)
       .sort(([, a], [, b]) => b.timestamp - a.timestamp)
       .slice(0, CONFIG.MAX_CACHED_DAYS);
-    StorageManager.set(CONFIG.CACHE_KEY, { days: Object.fromEntries(newest) });
+    const isSaved = StorageManager.set(CONFIG.CACHE_KEY, {
+      days: Object.fromEntries(newest),
+    });
+    // Storage is full: keep only the day that was just loaded
+    if (!isSaved) {
+      StorageManager.set(CONFIG.CACHE_KEY, {
+        days: { [dayKey]: days[dayKey] },
+      });
+    }
   },
 };
 
@@ -476,8 +484,8 @@ const UIManager = {
   },
 
   /**
-   * Round anniversaries, most special first: 100s, 50s, 25s, 10s.
-   * Events come before births and deaths within the same step.
+   * Round anniversaries: events before births and deaths, and within each
+   * type the most special first (100s, 50s, 25s, 10s)
    */
   getAnniversaries(events) {
     const { ANNIVERSARY_STEPS, EVENT_TYPES } = CONFIG;
@@ -490,8 +498,8 @@ const UIManager = {
       .filter(({ yearsAgo, rank }) => yearsAgo > 0 && rank !== -1)
       .sort(
         (a, b) =>
-          a.rank - b.rank ||
-          EVENT_TYPES.indexOf(a.event.type) - EVENT_TYPES.indexOf(b.event.type),
+          EVENT_TYPES.indexOf(a.event.type) -
+            EVENT_TYPES.indexOf(b.event.type) || a.rank - b.rank,
       );
   },
 
@@ -522,7 +530,7 @@ const UIManager = {
   },
 
   displayFilters() {
-    const filters = ["Hepsi", ...CONFIG.EVENT_TYPES];
+    const filters = [...CONFIG.EVENT_TYPES, "Hepsi"];
     elements.filters.innerHTML = filters
       .map((filter) => {
         const isActive = filter === state.currentFilter;
@@ -724,7 +732,6 @@ const EventController = {
   openDate(date) {
     state.date = date;
     state.followsToday = Utils.isSameDay(date, Utils.today());
-    state.currentFilter = "Hepsi";
     state.openEvent = null;
     state.showAll = false;
 
@@ -743,6 +750,10 @@ const EventController = {
 
       state.source = source;
       state.allEvents = events;
+      // Births and deaths far outnumber events, so open with the events
+      state.currentFilter = UIManager.getFilteredEvents("Olay").length
+        ? "Olay"
+        : "Hepsi";
       UIManager.displayAll();
       UIManager.showView("content");
     } catch (error) {

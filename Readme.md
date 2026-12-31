@@ -16,7 +16,7 @@
 - 🖼️ Kayıt detayında fotoğraf, özet ve Vikipedi bağlantıları
 - 🔎 Türe göre süzme (olay, doğum, ölüm)
 - 🌓 Gece görünümü
-- 💾 Son açılan 10 günü saklayan cache
+- 💾 Son açılan 7 günü saklayan cache
 - ⚡ Sıfır bağımlılık - Vanilla JavaScript
 
 ## 🚀 Hızlı Başlangıç
