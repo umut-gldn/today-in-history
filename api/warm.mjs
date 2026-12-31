@@ -4,6 +4,9 @@
  * Runs every night (see "crons" in vercel.json). Asks for every day of the
  * year once, so the CDN already holds them when a visitor comes. It runs in
  * the same region as most visitors, because each region has its own cache.
+ *
+ * Only Vercel's cron may call it: Vercel sends the CRON_SECRET environment
+ * variable in the Authorization header.
  */
 const CONFIG = {
   API_URL: "https://today-in-history-five.vercel.app/api/events/",
@@ -11,8 +14,6 @@ const CONFIG = {
   PARALLEL_REQUESTS: 4,
   // Stop before the function limit; the next run goes on with the rest
   TIME_BUDGET: 240 * 1000,
-  // The answer is cached too, so calling this often does not start new work
-  CDN_CACHE: "max-age=3600",
 };
 
 /**
@@ -49,7 +50,22 @@ function getMedian(durations) {
   return sorted[Math.floor(sorted.length / 2)] ?? null;
 }
 
+/**
+ * Without a CRON_SECRET nobody is allowed, so a missing setting opens nothing
+ */
+function isAllowed(request) {
+  const secret = process.env.CRON_SECRET;
+  return (
+    Boolean(secret) && request.headers.authorization === `Bearer ${secret}`
+  );
+}
+
 export default async function handler(request, response) {
+  response.setHeader("Cache-Control", "no-store");
+  if (!isAllowed(request)) {
+    return response.status(401).json({ error: "UNAUTHORIZED" });
+  }
+
   const deadline = Date.now() + CONFIG.TIME_BUDGET;
   const queue = getDayKeys();
   const summary = { ready: [], prepared: [], failed: [] };
@@ -61,7 +77,6 @@ export default async function handler(request, response) {
   };
   await Promise.all(Array.from({ length: CONFIG.PARALLEL_REQUESTS }, worker));
 
-  response.setHeader("Vercel-CDN-Cache-Control", CONFIG.CDN_CACHE);
   return response.status(200).json({
     ready: { days: summary.ready.length, medianMs: getMedian(summary.ready) },
     prepared: {

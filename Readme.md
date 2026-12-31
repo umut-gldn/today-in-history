@@ -55,7 +55,7 @@ today-in-history/
 
 ## 📖 Veri Kaynakları
 
-Tarayıcı yalnızca `GET /api/events/{ay}-{gün}` adresine istek atar. Function veriyi aşağıdaki kaynaklardan alır, gereken alanları ayıklar ve yanıtı Vercel CDN'inde saklatır. Her gece çalışan `/api/warm` bütün günleri önceden hazırlar.
+Tarayıcı yalnızca `GET /api/events/{ay}-{gün}` adresine istek atar. Function veriyi aşağıdaki kaynaklardan alır, gereken alanları ayıklar ve yanıtı Vercel CDN'inde saklatır. Her gece çalışan `/api/warm` bütün günleri önceden hazırlar; yalnızca Vercel'in zamanlanmış görevi çağırabilir, bunun için projede `CRON_SECRET` ortam değişkeni tanımlı olmalıdır.
 
 | Kaynak | Ne zaman | CDN'de |
 | --- | --- | --- |

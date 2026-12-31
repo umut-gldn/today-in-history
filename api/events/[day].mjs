@@ -222,7 +222,20 @@ function isValidDay(day) {
   return !isNaN(date) && date.toISOString().slice(5, 10) === day;
 }
 
+/**
+ * The CDN keeps a separate answer for every query string and only answers GET
+ * and HEAD. Anything else would reach Wikipedia each time, so it is refused.
+ */
+function isCacheable(request) {
+  const hasOnlyDay = Object.keys(request.query).every((key) => key === "day");
+  return ["GET", "HEAD"].includes(request.method) && hasOnlyDay;
+}
+
 export default async function handler(request, response) {
+  if (!isCacheable(request)) {
+    return response.status(400).json({ error: "INVALID_REQUEST" });
+  }
+
   const { day } = request.query;
   if (!isValidDay(day)) {
     return response.status(400).json({ error: "INVALID_DAY" });
