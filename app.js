@@ -23,6 +23,25 @@ const CONFIG = {
   LONG_TITLE_LENGTH: 60,
   EVENT_TYPES: ["Olay", "Doğum", "Ölüm"],
   ANNIVERSARY_STEPS: [100, 50, 25, 10],
+  // Days whose lead event is fixed. "keyword" finds the record of that year;
+  // if the source has no such record, the round anniversary is shown instead.
+  HIGHLIGHTS: {
+    "02-06": { year: 2023, keyword: "deprem" },
+    "03-18": { year: 1915, keyword: "Çanakkale" },
+    "04-23": { year: 1920, keyword: "Büyük Millet Meclisi" },
+    "05-19": { year: 1919, keyword: "Samsun" },
+    "05-29": { year: 1453, keyword: "İstanbul" },
+    "07-15": { year: 2016, keyword: "darbe" },
+    "07-24": { year: 1923, keyword: "Lozan" },
+    "08-17": { year: 1999, keyword: "deprem" },
+    "08-26": { year: 1071, keyword: "Malazgirt" },
+    "08-30": { year: 1922, keyword: "Dumlupınar" },
+    "09-09": { year: 1922, keyword: "İzmir" },
+    "10-29": { year: 1923, keyword: "Cumhuriyet" },
+    "11-10": { year: 1938, keyword: "Atatürk" },
+    "11-24": { year: 1928, keyword: "Atatürk" },
+    "12-05": { year: 1934, keyword: "kadın" },
+  },
   MONTHS: [
     "Ocak",
     "Şubat",
@@ -503,8 +522,30 @@ const UIManager = {
       );
   },
 
+  /**
+   * The fixed lead event of the day, if there is one
+   */
+  getHighlight(events) {
+    const highlight = CONFIG.HIGHLIGHTS[Utils.toDayKey(state.date)];
+    if (!highlight) return null;
+
+    const keyword = highlight.keyword.toLocaleLowerCase("tr");
+    const event = events.find(
+      ({ year, text }) =>
+        year === highlight.year &&
+        text.toLocaleLowerCase("tr").includes(keyword),
+    );
+    return event ? { event, yearsAgo: Utils.getYearsAgo(event.year) } : null;
+  },
+
   displayAnniversary() {
-    const [lead, ...others] = this.getAnniversaries(state.allEvents);
+    const highlight = this.getHighlight(state.allEvents);
+    const anniversaries = this.getAnniversaries(state.allEvents).filter(
+      ({ event }) => event !== highlight?.event,
+    );
+    const [lead, ...others] = highlight
+      ? [highlight, ...anniversaries]
+      : anniversaries;
     if (!lead) {
       elements.anniversary.innerHTML = "";
       return;
@@ -520,7 +561,7 @@ const UIManager = {
       .join("");
 
     elements.anniversary.innerHTML = `
-            <h2>Bu yıl yuvarlak yıl dönümü</h2>
+            <h2>${highlight ? "Günün olayı" : "Bu yıl yuvarlak yıl dönümü"}</h2>
             <div class="anniversary-lead">
                 <p class="anniversary-title ${isLong ? "long" : ""}">${Utils.escapeHtml(title)}</p>
                 ${this.getPhotoHTML(this.getMainPage(lead.event))}

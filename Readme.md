@@ -13,6 +13,7 @@
 - 📅 Duvar takvimi tasarımı, telefona uyumlu
 - ⏪ Gün gün gezme ve istenen tarihe gitme (`?tarih=1998-05-19`)
 - 🎉 Yuvarlak yıl dönümleri (10, 25, 50, 100 yıl)
+- 📌 Önemli günlerde sabit öne çıkan olay (`app.js` içinde `HIGHLIGHTS`)
 - 🖼️ Kayıt detayında fotoğraf, özet ve Vikipedi bağlantıları
 - 🔎 Türe göre süzme (olay, doğum, ölüm)
 - 🌓 Gece görünümü
