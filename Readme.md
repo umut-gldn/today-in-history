@@ -10,7 +10,7 @@
 
 ## ✨ Özellikler
 
-- 📅 Duvar takvimi tasarımı, telefona uyumlu
+- 📅 Duvar takvimi tasarımı, telefona uyumlu (pazar ve resmî tatiller kırmızı)
 - ⏪ Gün gün gezme ve istenen tarihe gitme (`?tarih=1998-05-19`)
 - 🎉 Yuvarlak yıl dönümleri (10, 25, 50, 100 yıl)
 - 📌 Önemli günlerde sabit öne çıkan olay (`app.js` içinde `HIGHLIGHTS`)
@@ -67,6 +67,6 @@ MIT License - Detaylar için [LICENSE](LICENSE) dosyasına bakın.
 
 - [Vikipedi](https://tr.wikipedia.org/) - Veri sağlayıcı (CC BY-SA)
 - [Zumbo API](https://api.zumbo.net/) - Yedek veri sağlayıcı
-- [Alfa Slab One](https://fonts.google.com/specimen/Alfa+Slab+One) ve [Archivo](https://fonts.google.com/specimen/Archivo) - Yazı tipleri (OFL)
+- [Sofia Sans](https://fonts.google.com/specimen/Sofia+Sans) - Yazı tipi (OFL)
 
 ---

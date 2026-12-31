@@ -20,66 +20,88 @@
     <script defer src="/_vercel/insights/script.js"></script>
   </head>
   <body>
-    <!-- Header -->
-    <header class="top-bar">
-      <h1>Tarihte Bugün</h1>
-      <div class="top-actions">
-        <button class="outline-btn" id="todayButton">Bugüne dön</button>
-        <button class="outline-btn" id="themeToggle">Gece görünümü</button>
-      </div>
-    </header>
-
     <div class="layout">
-      <!-- Calendar leaf -->
       <section class="calendar" aria-label="Takvim">
-        <div class="binding" aria-hidden="true"><span></span><span></span></div>
+        <!-- Header -->
+        <header class="board">
+          <h1>Tarihte Bugün</h1>
+          <button class="icon-btn" id="themeToggle" aria-label="Gece görünümü">
+            <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" />
+            </svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="4.2" />
+              <path
+                d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M18.7 5.3l-1.8 1.8M7.1 16.9l-1.8 1.8"
+              />
+            </svg>
+          </button>
+        </header>
+
+        <!-- Calendar leaf -->
         <div class="leaf-stack">
-          <div class="leaf" id="leaf" aria-live="polite">
-            <div class="leaf-day" id="leafDay"></div>
-            <div class="leaf-month">
-              <span id="leafMonth"></span> <span id="leafYear"></span>
+          <div class="leaf" id="leaf">
+            <div class="leaf-nav">
+              <button class="icon-btn" id="prevDay" aria-label="Önceki gün">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M15 4l-8 8 8 8" />
+                </svg>
+              </button>
+              <div class="leaf-month" id="leafMonth"></div>
+              <button class="icon-btn" id="nextDay" aria-label="Sonraki gün">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M9 4l8 8-8 8" />
+                </svg>
+              </button>
             </div>
-            <div class="leaf-weekday" id="leafWeekday"></div>
-            <p class="leaf-note" id="leafNote"></p>
+            <div aria-live="polite">
+              <div class="leaf-day" id="leafDay"></div>
+              <div class="leaf-weekday" id="leafWeekday"></div>
+              <p class="leaf-note" id="leafNote"></p>
+            </div>
+            <div class="leaf-foot">
+              <button class="primary-btn" id="tearButton">Yaprağı kopar</button>
+            </div>
           </div>
         </div>
-        <div class="day-nav">
-          <button class="solid-btn" id="prevDay">Önceki gün</button>
-          <button class="solid-btn" id="nextDay">Yaprağı kopar</button>
-        </div>
+
         <label class="date-picker">
           Doğduğun güne git
           <input type="date" id="dateInput" min="1900-01-01" max="2100-12-31" />
         </label>
+        <button class="outline-btn today-btn hidden" id="todayButton">
+          Bugüne dön
+        </button>
       </section>
 
-      <main class="sheet">
+      <main>
         <!-- Loading State -->
-        <div id="loading" class="status" role="status">Yükleniyor...</div>
+        <div id="loading" class="sheet status" role="status">Yükleniyor...</div>
 
         <!-- Error State -->
-        <div id="error" class="status hidden" role="alert">
+        <div id="error" class="sheet status hidden" role="alert">
           <p id="errorMessage"></p>
-          <button class="solid-btn" id="retryButton">Tekrar dene</button>
+          <button class="outline-btn" id="retryButton">Tekrar dene</button>
         </div>
 
         <div id="content" class="hidden">
-          <!-- Round anniversaries -->
-          <section id="anniversary" class="anniversary"></section>
+          <!-- Lead event -->
+          <section id="lead" class="sheet lead"></section>
 
           <!-- Filters -->
           <div
             id="filters"
-            class="filters"
+            class="tabs"
             role="group"
             aria-label="Türe göre süz"
           ></div>
 
           <!-- Timeline -->
-          <div id="timeline"></div>
-          <button id="showAll" class="solid-btn show-all"></button>
-
-          <p id="source" class="source"></p>
+          <section class="sheet list" aria-label="Kayıtlar">
+            <div id="timeline"></div>
+            <button id="showAll" class="outline-btn show-all"></button>
+            <p id="source" class="source"></p>
+          </section>
         </div>
       </main>
     </div>

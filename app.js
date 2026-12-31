@@ -9,7 +9,8 @@ const CONFIG = {
   WIKI_SEARCH_URL: "https://tr.wikipedia.org/w/index.php?search=",
   // Backup source: only knows today, used when Wikipedia is unreachable
   BACKUP_URL: "https://api.zumbo.net/tarihtebugun/",
-  REQUEST_TIMEOUT: 10 * 1000,
+  REQUEST_TIMEOUT: 8 * 1000,
+  RETRY_DELAY: 1000,
   CACHE_KEY: "tarihtebugun_cache",
   CACHE_DURATION: 12 * 60 * 60 * 1000, // 12 hours
   BACKUP_CACHE_DURATION: 10 * 60 * 1000, // 10 minutes, then try Wikipedia again
@@ -19,9 +20,27 @@ const CONFIG = {
   MIN_YEAR: 1900,
   MAX_YEAR: 2100,
   PAGE_SIZE: 10,
-  MAX_LINKS: 4,
-  LONG_TITLE_LENGTH: 60,
+  MAX_RELATED: 3,
+  LONG_TITLE_LENGTH: 240,
   EVENT_TYPES: ["Olay", "Doğum", "Ölüm"],
+  // "Kalan 11 olayı göster"
+  SHOW_ALL_NOUNS: {
+    Olay: "olayı",
+    Doğum: "doğumu",
+    Ölüm: "ölümü",
+    Hepsi: "kaydı",
+  },
+  // Printed in red like Sundays. Religious holidays move every year and are
+  // not included.
+  PUBLIC_HOLIDAYS: [
+    "01-01",
+    "04-23",
+    "05-01",
+    "05-19",
+    "07-15",
+    "08-30",
+    "10-29",
+  ],
   ANNIVERSARY_STEPS: [100, 50, 25, 10],
   // Days whose lead event is fixed. "keyword" finds the record of that year;
   // if the source has no such record, the round anniversary is shown instead.
@@ -89,10 +108,10 @@ const elements = {
   themeToggle: document.getElementById("themeToggle"),
   leaf: document.getElementById("leaf"),
   leafMonth: document.getElementById("leafMonth"),
-  leafYear: document.getElementById("leafYear"),
   leafDay: document.getElementById("leafDay"),
   leafWeekday: document.getElementById("leafWeekday"),
   leafNote: document.getElementById("leafNote"),
+  tearButton: document.getElementById("tearButton"),
   prevDay: document.getElementById("prevDay"),
   nextDay: document.getElementById("nextDay"),
   dateInput: document.getElementById("dateInput"),
@@ -101,7 +120,7 @@ const elements = {
   errorMessage: document.getElementById("errorMessage"),
   retryButton: document.getElementById("retryButton"),
   content: document.getElementById("content"),
-  anniversary: document.getElementById("anniversary"),
+  lead: document.getElementById("lead"),
   filters: document.getElementById("filters"),
   timeline: document.getElementById("timeline"),
   showAll: document.getElementById("showAll"),
@@ -130,6 +149,13 @@ const Utils = {
       date.getFullYear(),
       date.getMonth(),
       date.getDate() + count,
+    );
+  },
+
+  isHoliday(date) {
+    return (
+      date.getDay() === 0 ||
+      CONFIG.PUBLIC_HOLIDAYS.includes(this.toDayKey(date))
     );
   },
 
@@ -177,6 +203,10 @@ const Utils = {
 
   formatYear(year) {
     return year < 0 ? `MÖ ${-year}` : String(year);
+  },
+
+  wait(duration) {
+    return new Promise((resolve) => setTimeout(resolve, duration));
   },
 
   toggleElement(element, show) {
@@ -290,9 +320,10 @@ const ThemeManager = {
     } else {
       document.documentElement.removeAttribute("data-theme");
     }
-    elements.themeToggle.textContent = isDark
-      ? "Gündüz görünümü"
-      : "Gece görünümü";
+    elements.themeToggle.setAttribute(
+      "aria-label",
+      isDark ? "Gündüz görünümü" : "Gece görünümü",
+    );
   },
 
   toggle() {
@@ -413,10 +444,23 @@ const APIService = {
     return response.json();
   },
 
+  /**
+   * Wikipedia is sometimes slow or busy for a moment, so try a second time
+   */
+  async fetchJsonWithRetry(url) {
+    try {
+      return await this.fetchJson(url);
+    } catch (error) {
+      console.warn("Request failed, trying again:", error);
+      await Utils.wait(CONFIG.RETRY_DELAY);
+      return this.fetchJson(url);
+    }
+  },
+
   async fetchFromWiki(date) {
     const day = Utils.toDayKey(date).replace("-", "/");
     const events = EventMapper.fromWiki(
-      await this.fetchJson(CONFIG.WIKI_URL + day),
+      await this.fetchJsonWithRetry(CONFIG.WIKI_URL + day),
     );
     if (events.length === 0) {
       throw new Error("INVALID_RESPONSE");
@@ -457,32 +501,35 @@ const APIService = {
 const UIManager = {
   displayLeaf(date) {
     const year = date.getFullYear();
-    const dayOfYear = Math.round(
-      (Date.UTC(year, date.getMonth(), date.getDate()) - Date.UTC(year, 0, 0)) /
+    const daysLeft = Math.round(
+      (Date.UTC(year, 11, 31) -
+        Date.UTC(year, date.getMonth(), date.getDate())) /
         (24 * 60 * 60 * 1000),
     );
-    const isLeapYear = new Date(year, 1, 29).getMonth() === 1;
-    const daysLeft = (isLeapYear ? 366 : 365) - dayOfYear;
 
-    elements.leafMonth.textContent = CONFIG.MONTHS[date.getMonth()];
-    elements.leafYear.textContent = year;
+    elements.leafMonth.textContent = `${CONFIG.MONTHS[date.getMonth()]} ${year}`;
     elements.leafDay.textContent = date.getDate();
     elements.leafWeekday.textContent = CONFIG.DAYS[date.getDay()];
     elements.leafNote.textContent =
-      daysLeft === 0
-        ? `Yılın ${dayOfYear}. ve son günü.`
-        : `Yılın ${dayOfYear}. günü. Yılın bitmesine ${daysLeft} gün var.`;
+      daysLeft === 0 ? "Yılın son günü" : `Yılın bitmesine ${daysLeft} gün var`;
+    elements.leaf.classList.toggle("holiday", Utils.isHoliday(date));
     elements.dateInput.value = Utils.toIsoDate(date);
+
+    const hasNextDay = Utils.isInRange(Utils.addDays(date, 1));
     elements.prevDay.disabled = !Utils.isInRange(Utils.addDays(date, -1));
-    elements.nextDay.disabled = !Utils.isInRange(Utils.addDays(date, 1));
+    elements.nextDay.disabled = !hasNextDay;
+    elements.tearButton.disabled = !hasNextDay;
+    Utils.toggleElement(
+      elements.todayButton,
+      !Utils.isSameDay(date, Utils.today()),
+    );
   },
 
   tearLeaf() {
     const torn = elements.leaf.cloneNode(true);
     torn.removeAttribute("id");
-    torn.removeAttribute("aria-live");
     torn.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
-    torn.setAttribute("aria-hidden", "true");
+    torn.inert = true;
     torn.classList.add("torn");
     elements.leaf.after(torn);
     setTimeout(() => torn.remove(), 600);
@@ -490,16 +537,20 @@ const UIManager = {
 
   describeAge(event) {
     const yearsAgo = Utils.getYearsAgo(event.year);
-    if (yearsAgo === 0) return `${event.type}, bu yıl`;
-    return yearsAgo > 0 ? `${event.type}, ${yearsAgo} yıl önce` : event.type;
+    const age = yearsAgo === 0 ? "bu yıl" : `${yearsAgo} yıl önce`;
+    const parts = [
+      state.currentFilter === "Hepsi" ? event.type : null,
+      yearsAgo >= 0 ? age : null,
+    ];
+    return parts.filter(Boolean).join(", ");
   },
 
   /**
-   * Sentence for a round anniversary, e.g. "90 yıl önce öldü: Miguel de Unamuno"
+   * "90 yıl önce", "90 yıl önce doğdu" or "90 yıl önce öldü"
    */
   describeAnniversary({ event, yearsAgo }) {
     const verbs = { Olay: "", Doğum: " doğdu", Ölüm: " öldü" };
-    return `${yearsAgo} yıl önce${verbs[event.type]}: ${event.text}`;
+    return `${yearsAgo} yıl önce${verbs[event.type]}`;
   },
 
   /**
@@ -538,7 +589,7 @@ const UIManager = {
     return event ? { event, yearsAgo: Utils.getYearsAgo(event.year) } : null;
   },
 
-  displayAnniversary() {
+  displayLead() {
     const highlight = this.getHighlight(state.allEvents);
     const anniversaries = this.getAnniversaries(state.allEvents).filter(
       ({ event }) => event !== highlight?.event,
@@ -546,27 +597,32 @@ const UIManager = {
     const [lead, ...others] = highlight
       ? [highlight, ...anniversaries]
       : anniversaries;
-    if (!lead) {
-      elements.anniversary.innerHTML = "";
-      return;
-    }
+    Utils.toggleElement(elements.lead, Boolean(lead));
+    if (!lead) return;
 
-    const title = this.describeAnniversary(lead);
-    const isLong = title.length > CONFIG.LONG_TITLE_LENGTH;
+    const isLong = lead.event.text.length > CONFIG.LONG_TITLE_LENGTH;
     const othersHTML = others
       .slice(0, 2)
-      .map((item) => {
-        return `<li>${Utils.escapeHtml(this.describeAnniversary(item))}</li>`;
-      })
+      .map(
+        (item) => `
+                <li>
+                    <strong>${this.describeAnniversary(item)}</strong>
+                    <span>${Utils.escapeHtml(item.event.text)}</span>
+                </li>
+            `,
+      )
       .join("");
 
-    elements.anniversary.innerHTML = `
+    elements.lead.innerHTML = `
             <h2>${highlight ? "Günün olayı" : "Bu yıl yuvarlak yıl dönümü"}</h2>
-            <div class="anniversary-lead">
-                <p class="anniversary-title ${isLong ? "long" : ""}">${Utils.escapeHtml(title)}</p>
+            <div class="lead-body">
+                <div>
+                    <p class="lead-age">${this.describeAnniversary(lead)}</p>
+                    <p class="lead-text ${isLong ? "long" : ""}">${Utils.escapeHtml(lead.event.text)}</p>
+                </div>
                 ${this.getPhotoHTML(this.getMainPage(lead.event))}
             </div>
-            ${othersHTML ? `<ul class="anniversary-more">${othersHTML}</ul>` : ""}
+            ${othersHTML ? `<ul class="lead-others">${othersHTML}</ul>` : ""}
         `;
   },
 
@@ -577,8 +633,8 @@ const UIManager = {
         const isActive = filter === state.currentFilter;
         const count = this.getFilteredEvents(filter).length;
         return `
-                <button class="filter-btn" aria-pressed="${isActive}" data-filter="${filter}">
-                    ${filter} ${count}
+                <button class="tab ${filter}" aria-pressed="${isActive}" data-filter="${filter}">
+                    ${filter} <span>${count}</span>
                 </button>
             `;
       })
@@ -602,7 +658,8 @@ const UIManager = {
       ? visible.map((event) => this.getEventHTML(event)).join("")
       : '<p class="no-events">Bu kategoride olay bulunamadı.</p>';
 
-    elements.showAll.textContent = `Kalan ${hiddenCount} kaydı göster`;
+    const noun = CONFIG.SHOW_ALL_NOUNS[state.currentFilter];
+    elements.showAll.textContent = `Kalan ${hiddenCount} ${noun} göster`;
     Utils.toggleElement(elements.showAll, hiddenCount > 0);
   },
 
@@ -616,6 +673,7 @@ const UIManager = {
                     <button class="timeline-toggle" aria-expanded="${isOpen}" data-event="${index}">
                         <span class="event-year ${event.type} ${year.length > 4 ? "long" : ""}">${year}</span>
                         <span class="event-text">${Utils.escapeHtml(event.text)}<span class="event-meta">${this.describeAge(event)}</span></span>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l8 8 8-8" /></svg>
                     </button>
                     ${isOpen ? this.getDetailHTML(event) : ""}
                 </article>
@@ -639,7 +697,7 @@ const UIManager = {
     if (!page?.image) return "";
     return `
                 <figure>
-                    <img src="${Utils.escapeHtml(page.image)}" alt="" loading="lazy" />
+                    <img src="${Utils.escapeHtml(page.image)}" alt="" />
                     <figcaption>${Utils.escapeHtml(page.title)}</figcaption>
                 </figure>
             `;
@@ -651,19 +709,15 @@ const UIManager = {
       const query = encodeURIComponent(event.text.split(/[,(.]/)[0]);
       return `
                     <div class="event-detail">
-                        <ul class="event-links">
-                            ${this.getLinkHTML(CONFIG.WIKI_SEARCH_URL + query, "Vikipedi'de ara")}
-                        </ul>
+                        ${this.getLinkHTML(CONFIG.WIKI_SEARCH_URL + query, "Vikipedi'de ara", "outline-btn")}
                     </div>
                 `;
     }
 
-    const linksHTML = [
-      mainPage,
-      ...event.pages.filter((page) => page !== mainPage),
-    ]
-      .slice(0, CONFIG.MAX_LINKS)
-      .map((page) => this.getLinkHTML(page.url, `Vikipedi: ${page.title}`))
+    const relatedHTML = event.pages
+      .filter((page) => page !== mainPage)
+      .slice(0, CONFIG.MAX_RELATED)
+      .map((page) => `<li>${this.getLinkHTML(page.url, page.title)}</li>`)
       .join("");
 
     return `
@@ -671,14 +725,15 @@ const UIManager = {
                     ${this.getPhotoHTML(mainPage)}
                     <div>
                         <p>${Utils.escapeHtml(mainPage.extract)}</p>
-                        <ul class="event-links">${linksHTML}</ul>
+                        ${this.getLinkHTML(mainPage.url, "Vikipedi'de oku", "outline-btn")}
+                        ${relatedHTML ? `<ul class="related" aria-label="İlgili maddeler">${relatedHTML}</ul>` : ""}
                     </div>
                 </div>
             `;
   },
 
-  getLinkHTML(url, label) {
-    return `<li><a href="${Utils.escapeHtml(url)}" target="_blank" rel="noopener">${Utils.escapeHtml(label)}</a></li>`;
+  getLinkHTML(url, label, className = "") {
+    return `<a class="${className}" href="${Utils.escapeHtml(url)}" target="_blank" rel="noopener">${Utils.escapeHtml(label)}</a>`;
   },
 
   displaySource() {
@@ -689,7 +744,7 @@ const UIManager = {
   },
 
   displayAll() {
-    this.displayAnniversary();
+    this.displayLead();
     this.displayFilters();
     this.displayEvents();
     this.displaySource();
@@ -726,9 +781,11 @@ const EventController = {
     elements.prevDay.addEventListener("click", () => {
       this.goToDate(Utils.addDays(state.date, -1));
     });
-    elements.nextDay.addEventListener("click", () => {
-      UIManager.tearLeaf();
-      this.goToDate(Utils.addDays(state.date, 1));
+    [elements.nextDay, elements.tearButton].forEach((button) => {
+      button.addEventListener("click", () => {
+        UIManager.tearLeaf();
+        this.goToDate(Utils.addDays(state.date, 1));
+      });
     });
     elements.dateInput.addEventListener("change", () => {
       const date = Utils.parseIsoDate(elements.dateInput.value);
@@ -745,6 +802,13 @@ const EventController = {
       const button = e.target.closest("[data-event]");
       if (button) this.toggleEvent(Number(button.dataset.event));
     });
+
+    // Image errors do not bubble, so they are caught on the way down
+    elements.content.addEventListener(
+      "error",
+      (e) => e.target.closest("figure")?.remove(),
+      true,
+    );
 
     window.addEventListener("popstate", () => this.openDateFromUrl());
     // A tab left open overnight moves on to the new day
